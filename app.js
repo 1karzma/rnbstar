@@ -76,10 +76,66 @@
      3. Artwork & Avatar Helpers
      ------------------------------------------------------------------------ */
 
-  function renderCoverMarkup(release, className = 'release-cover-art') {
-    if (release?.coverUrl) {
-      return `<img class="${className}" src="${escapeHtml(release.coverUrl)}" alt="${escapeHtml(release.title)} cover art" style="object-fit:cover" />`;
+  function getReleaseCoverUrl(release) {
+    return release?.coverUrl || release?.metadata?.coverUrl || release?.metadata?.image || '';
+  }
+
+  function getReleaseLyrics(release, track = null) {
+    const raw =
+      track?.lyrics ||
+      track?.metadata?.lyrics ||
+      release?.lyrics ||
+      release?.metadata?.lyrics ||
+      release?.tracks?.find((t) => t?.lyrics || t?.metadata?.lyrics)?.lyrics ||
+      release?.tracks?.find((t) => t?.metadata?.lyrics)?.metadata?.lyrics ||
+      '';
+
+    if (!raw) return [];
+    const rawLines = Array.isArray(raw) ? raw : String(raw).split(/\r?\n/);
+    return rawLines
+      .map((line) => String(line).replace(/^\s*(?:\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]\s*)+/, '').trim())
+      .filter(Boolean);
+  }
+
+  function renderCoverMarkup(release, className = 'release-cover-art', opts = {}) {
+    const coverUrl = getReleaseCoverUrl(release);
+    if (coverUrl) {
+      return `<img class="${className}" src="${escapeHtml(coverUrl)}" alt="${escapeHtml(release.title)} cover art" style="object-fit:cover" />`;
     }
+
+    const lyricLines = getReleaseLyrics(release, opts.track || null);
+    if (lyricLines.length) {
+      if (opts.compact) {
+        const snippet = lyricLines.slice(0, 2).join(' / ');
+        return `
+          <div class="${className} lyric-cover lyric-cover--compact" aria-label="Lyrics preview">
+            <span class="lyric-compact-mark">LYR</span>
+            <span class="lyric-compact-snippet">${escapeHtml(snippet)}</span>
+          </div>
+        `;
+      }
+
+      if (opts.detail) {
+        return `
+          <div class="${className} lyric-cover lyric-cover--detail" aria-label="Lyrics preview">
+            <div class="lyric-cover-kicker">Lyrics</div>
+            <div class="lyric-cover-lines">
+              ${lyricLines.map((line) => `<p class="lyric-line">${escapeHtml(line)}</p>`).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      const previewLines = lyricLines.slice(0, 4);
+      return `
+        <div class="${className} lyric-cover lyric-cover--card" aria-label="Lyrics preview">
+          <div class="lyric-cover-lines">
+            ${previewLines.map((line) => `<p class="lyric-line">${escapeHtml(line)}</p>`).join('')}
+          </div>
+        </div>
+      `;
+    }
+
     return `
       <svg class="${className}" viewBox="0 0 480 300" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <defs>
@@ -369,7 +425,10 @@
     const duration = track.duration || audioEl.duration || 0;
     const ratio = duration > 0 ? Math.min(1, player.currentTime / duration) : 0;
 
-    document.getElementById('mini-thumb').innerHTML = renderCoverMarkup(rel, 'release-cover-art');
+    document.getElementById('mini-thumb').innerHTML = renderCoverMarkup(rel, 'release-cover-art', {
+      compact: true,
+      track,
+    });
     document.getElementById('mini-title').textContent = track.title;
     document.getElementById('mini-artist').textContent = artist ? artist.name : '';
     document.getElementById('mini-progress-fill').style.width = `${(ratio * 100).toFixed(2)}%`;
@@ -645,7 +704,7 @@
                   return `
                     <article class="history-card">
                       <div class="history-thumb" ${rel ? `data-open-release="${escapeHtml(rel.id)}"` : ''}>
-                        ${renderCoverMarkup(rel)}
+                        ${renderCoverMarkup(rel, 'release-cover-art', { compact: true })}
                       </div>
                       <div class="history-info">
                         <div class="history-title" ${rel ? `data-open-release="${escapeHtml(rel.id)}"` : ''}>${escapeHtml(title)}</div>
@@ -752,7 +811,7 @@
       </div>
 
       <div class="detail-cover-wrap ${isAlbum ? 'is-album' : 'is-single'}">
-        ${renderCoverMarkup(rel)}
+        ${renderCoverMarkup(rel, 'release-cover-art', { detail: true, track: activeTrack })}
       </div>
 
       <span class="detail-type-pill">${escapeHtml(rel.type)}</span>
@@ -923,7 +982,7 @@
 
     document.getElementById('download-modal-subtitle').textContent = `${rel.type} • 100% Free — choose your audio format`;
     document.getElementById('download-release-preview').innerHTML = `
-      <div class="mini-thumb">${renderCoverMarkup(rel)}</div>
+      <div class="mini-thumb">${renderCoverMarkup(rel, 'release-cover-art', { compact: true })}</div>
       <div class="mini-meta">
         <div class="mini-title">${escapeHtml(rel.title)}</div>
         <div class="mini-artist">${escapeHtml(artist ? artist.name : '')}</div>

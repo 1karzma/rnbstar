@@ -380,6 +380,115 @@ body.no-player .toast-container {
   transform: scale(1.02);
 }
 
+.release-cover-wrap:hover .lyric-cover {
+  transform: none;
+}
+
+/* Lyric Preview Cover (Fallback when release metadata has lyrics but no image) */
+.lyric-cover {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background:
+    radial-gradient(circle at 82% 20%, rgba(110, 164, 216, 0.14), transparent 55%),
+    linear-gradient(155deg, #161c28 0%, #11151e 55%, #0c0e12 100%);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  user-select: none;
+}
+
+.lyric-cover--card {
+  padding: 52px 20px 18px;
+}
+
+.lyric-cover--detail {
+  padding: 24px 22px;
+  justify-content: flex-start;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.lyric-cover-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 10px;
+  flex-shrink: 0;
+}
+
+.lyric-cover-lines {
+  border-left: 2px solid rgba(110, 164, 216, 0.55);
+  padding-left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.lyric-cover--card .lyric-cover-lines {
+  mask-image: linear-gradient(180deg, #000 68%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, #000 68%, transparent 100%);
+}
+
+.lyric-line {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.96rem;
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: -0.005em;
+}
+
+.lyric-cover--card .lyric-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lyric-cover--card .lyric-line:nth-child(n + 3) {
+  color: var(--muted);
+}
+
+.lyric-cover--detail .lyric-line {
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+.lyric-cover--compact {
+  padding: 6px 5px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.lyric-compact-mark {
+  color: var(--accent);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+.lyric-compact-snippet {
+  color: var(--text);
+  font-size: 0.52rem;
+  line-height: 1.2;
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  opacity: 0.85;
+}
+
 .release-type-pill {
   position: absolute;
   top: 12px;
