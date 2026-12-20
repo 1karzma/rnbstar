@@ -58,8 +58,8 @@
     <!-- Dynamic Single-Page View Container -->
     <main id="app-view" class="main-content" role="main" aria-live="polite"></main>
 
-    <!-- Persistent Bottom Sticky Mini-Player -->
-    <aside class="mini-player" id="mini-player" role="region" aria-label="Audio mini player">
+    <!-- Persistent Bottom Sticky Mini-Player (shown when a track is loaded) -->
+    <aside class="mini-player" id="mini-player" role="region" aria-label="Audio mini player" hidden>
       <div class="mini-progress-track" aria-hidden="true">
         <div class="mini-progress-fill" id="mini-progress-fill" style="width: 0%"></div>
       </div>
@@ -67,8 +67,8 @@
         <div class="mini-track-trigger" id="mini-track-trigger" role="button" tabindex="0" aria-label="Open current release details">
           <div class="mini-thumb" id="mini-thumb"></div>
           <div class="mini-meta">
-            <div class="mini-title" id="mini-title">Midnight Velvet</div>
-            <div class="mini-artist" id="mini-artist">Kaelen Vance</div>
+            <div class="mini-title" id="mini-title"></div>
+            <div class="mini-artist" id="mini-artist"></div>
           </div>
         </div>
         <div class="mini-controls">
@@ -146,15 +146,6 @@
           </svg>
           <span>Saved Releases</span>
           <span class="drawer-count num" id="drawer-saved-count"></span>
-        </button>
-        <button type="button" class="drawer-nav-item" data-nav="followed">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="9.5" cy="7.5" r="3.5"></circle>
-            <path d="M3.5 19.5c0-3.3 2.7-5.5 6-5.5 1.8 0 3.4.6 4.5 1.7"></path>
-            <polygon points="18,12 19,14.2 21.4,14.5 19.6,16.1 20.1,18.5 18,17.3 15.9,18.5 16.4,16.1 14.6,14.5 17,14.2"></polygon>
-          </svg>
-          <span>Followed Artists</span>
-          <span class="drawer-count num" id="drawer-followed-count"></span>
         </button>
         <button type="button" class="drawer-nav-item" data-nav="downloads">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -238,7 +229,7 @@
       <div class="modal-header">
         <div>
           <h2 class="modal-title" id="auth-modal-title">Sign in to RnBStar</h2>
-          <p class="modal-subtitle">Sync your saved releases, followed artists &amp; free downloads</p>
+          <p class="modal-subtitle">Sync your saved releases &amp; free downloads</p>
         </div>
         <button type="button" class="icon-btn" id="auth-modal-close" aria-label="Close sign in modal">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
