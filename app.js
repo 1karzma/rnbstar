@@ -560,11 +560,7 @@
       : `
         <div class="empty-state">
           <h3 class="empty-state-title">${hasActiveFilter ? 'No matching releases' : 'No releases yet'}</h3>
-          <p class="empty-state-desc">${
-            hasActiveFilter
-              ? 'Try clearing your search or selecting another artist.'
-              : 'Free R&amp;B, Neo-Soul, and Ambient R&amp;B releases will appear here once published.'
-          }</p>
+          ${hasActiveFilter ? '<p class="empty-state-desc">Try clearing your search or selecting another artist.</p>' : ''}
           ${hasActiveFilter ? '<button type="button" class="btn-primary" id="reset-discover-btn">Show All Releases</button>' : ''}
         </div>
       `;
@@ -584,25 +580,18 @@
       );
     }
 
-    const countLabel = `${list.length} ${list.length === 1 ? 'artist' : 'artists'}`;
-
     const listHtml = list.length
       ? `<div class="card-stack">${list.map(renderArtistCard).join('')}</div>`
       : `
         <div class="empty-state">
           <h3 class="empty-state-title">${q ? 'No artists found' : 'No artists yet'}</h3>
-          <p class="empty-state-desc">${
-            q
-              ? 'Try a different artist name, genre, or city.'
-              : 'Independent R&amp;B and Neo-Soul creators will appear here once added.'
-          }</p>
+          ${q ? '<p class="empty-state-desc">Try a different artist name, genre, or city.</p>' : ''}
         </div>
       `;
 
     return `
       <div class="page-header">
         <h1 class="page-title">Artists</h1>
-        <p class="page-subtitle num">Discover independent creators &bull; ${countLabel}</p>
       </div>
       <div class="artist-search-wrap">
         ${ICONS.search}
@@ -657,12 +646,10 @@
   function renderSavedView() {
     let list = RELEASES.filter((r) => state.savedIds.includes(r.id));
     list = filterByGlobalSearch(list);
-    const label = `${list.length} ${list.length === 1 ? 'release' : 'releases'}`;
 
     return `
       <div class="page-header">
         <h1 class="page-title">Saved Releases</h1>
-        <p class="page-subtitle num">Your bookmarked music &bull; ${label}</p>
       </div>
       ${
         list.length
@@ -680,14 +667,12 @@
 
   function renderDownloadsView() {
     const items = state.downloadHistory;
-    const countLabel = `${items.length} ${items.length === 1 ? 'file' : 'files'}`;
 
     return `
       <div class="page-header">
         <div class="page-header-row">
           <div>
             <h1 class="page-title">Download History</h1>
-            <p class="page-subtitle num">Your free downloads &bull; ${countLabel}</p>
           </div>
           ${items.length ? '<button type="button" class="btn-ghost-sm" id="clear-downloads-btn">Clear</button>' : ''}
         </div>
