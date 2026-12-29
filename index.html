@@ -7,28 +7,25 @@
   <title>RnBStar — Free Independent R&amp;B &amp; Neo-Soul Streaming &amp; Downloads</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
+<body class="no-player">
   <div class="app-shell">
-    <!-- Persistent Top Header Bar -->
+    <!-- Persistent Top Header Bar (1K Browser Mobile Music Tab Style) -->
     <header class="topbar" role="banner">
       <div class="topbar-inner">
-        <button type="button" class="brand-btn" id="brand-home-btn" aria-label="RnBStar Home">
-          <svg class="brand-icon" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <path d="M18 3.2L22.1 11.7L31.4 13L24.7 19.6L26.3 28.9L18 24.5L9.7 28.9L11.3 19.6L4.6 13L13.9 11.7L18 3.2Z" stroke="#6EA4D8" stroke-width="2" stroke-linejoin="round" fill="rgba(110, 164, 216, 0.12)"/>
-            <path d="M8.5 18H12.2L14.3 13.5L17.3 22.8L20.2 14.8L22.3 18H27.5" stroke="#6EA4D8" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span class="brand-wordmark">RnBStar</span>
+        <button type="button" class="brand-stack-btn" id="brand-home-btn" aria-label="RnBStar Home">
+          <span class="brand-eyebrow">RNBSTAR</span>
+          <span class="brand-title">Music</span>
         </button>
 
         <div class="topbar-actions">
-          <button type="button" class="icon-btn" id="search-toggle-btn" aria-label="Toggle search" aria-expanded="false" aria-controls="inline-search-bar">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7.5"></circle>
-              <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
+          <button type="button" class="tactile-icon-btn" id="search-toggle-btn" aria-label="Search music" aria-expanded="false" aria-controls="inline-search-bar">
+            <svg id="search-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"></circle>
+              <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
             </svg>
           </button>
-          <button type="button" class="icon-btn" id="menu-open-btn" aria-label="Open navigation menu" aria-expanded="false" aria-controls="nav-drawer">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+          <button type="button" class="tactile-icon-btn" id="menu-open-btn" aria-label="Open navigation menu" aria-expanded="false" aria-controls="nav-drawer">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
               <line x1="4" y1="7" x2="20" y2="7"></line>
               <line x1="4" y1="12" x2="20" y2="12"></line>
               <line x1="4" y1="17" x2="20" y2="17"></line>
@@ -37,14 +34,17 @@
         </div>
       </div>
 
-      <!-- Inline Search Bar (Toggled by Search Icon) -->
+      <!-- Collapsible Inline Search Field (Matches MusicTabView OutlinedTextField) -->
       <div class="inline-search-wrap" id="inline-search-bar" hidden>
         <div class="inline-search-inner">
-          <svg class="search-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7.5"></circle>
-            <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
-          </svg>
-          <input type="search" id="global-search-input" class="search-input" placeholder="Search releases, tracks, or artists..." autocomplete="off" spellcheck="false" />
+          <input
+            type="search"
+            id="global-search-input"
+            class="music-search-input"
+            placeholder="Filter songs, artists..."
+            autocomplete="off"
+            spellcheck="false"
+          />
           <button type="button" class="search-clear-btn" id="global-search-clear" aria-label="Clear search" hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -58,34 +58,160 @@
     <!-- Dynamic Single-Page View Container -->
     <main id="app-view" class="main-content" role="main" aria-live="polite"></main>
 
-    <!-- Persistent Bottom Sticky Mini-Player (shown when a track is loaded) -->
-    <aside class="mini-player" id="mini-player" role="region" aria-label="Audio mini player" hidden>
-      <div class="mini-progress-track" aria-hidden="true">
-        <div class="mini-progress-fill" id="mini-progress-fill" style="width: 0%"></div>
-      </div>
-      <div class="mini-player-inner">
-        <div class="mini-track-trigger" id="mini-track-trigger" role="button" tabindex="0" aria-label="Open current release details">
-          <div class="mini-thumb" id="mini-thumb"></div>
-          <div class="mini-meta">
-            <div class="mini-title" id="mini-title"></div>
-            <div class="mini-artist" id="mini-artist"></div>
-          </div>
+    <!-- Persistent Floating Mini-Player Bar (1K Browser Mobile MusicMiniPlayerBar Style) -->
+    <aside class="mini-player-dock" id="mini-player" role="region" aria-label="Audio mini player" hidden>
+      <div class="mini-player-card">
+        <div class="mini-progress-track" aria-hidden="true">
+          <div class="mini-progress-fill" id="mini-progress-fill" style="width: 0%"></div>
         </div>
-        <div class="mini-controls">
-          <button type="button" class="mini-play-btn" id="mini-play-btn" aria-label="Play or pause">
-            <svg id="mini-play-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <polygon points="8,5.5 19,12 8,18.5"></polygon>
-            </svg>
-          </button>
-          <button type="button" class="mini-next-btn" id="mini-next-btn" aria-label="Next track">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="5,5 15,12 5,19" fill="none"></polygon>
-              <line x1="19" y1="5" x2="19" y2="19"></line>
-            </svg>
-          </button>
+        <div class="mini-player-inner">
+          <div class="mini-track-trigger" id="mini-track-trigger" role="button" tabindex="0" aria-label="Open Now Playing lyrics view">
+            <div class="mini-note-box" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"></path>
+              </svg>
+            </div>
+            <div class="mini-meta">
+              <div class="mini-title" id="mini-title"></div>
+              <div class="mini-artist" id="mini-artist"></div>
+            </div>
+          </div>
+          <div class="mini-controls">
+            <button type="button" class="tactile-icon-btn" id="mini-play-btn" aria-label="Play or pause">
+              <svg id="mini-play-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="8,5.5 19,12 8,18.5"></polygon>
+              </svg>
+            </button>
+            <button type="button" class="tactile-icon-btn" id="mini-next-btn" aria-label="Next track">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6h-2z"></path>
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </aside>
+  </div>
+
+  <!-- Full-Screen Now Playing Overlay (Lyrics View) -->
+  <section class="now-playing-overlay" id="now-playing-overlay" role="dialog" aria-modal="true" aria-label="Now Playing" hidden>
+    <div class="now-playing-inner">
+      <!-- Top Bar -->
+      <div class="np-topbar">
+        <button type="button" class="tactile-icon-btn" id="np-close-btn" aria-label="Close player">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6,9 12,15 18,9"></polyline>
+          </svg>
+        </button>
+
+        <div class="np-header-center">
+          <span class="np-eyebrow">LYRICS</span>
+        </div>
+
+        <div class="np-header-actions">
+          <button type="button" class="tactile-icon-btn" id="np-queue-btn" aria-label="Open Up Next queue">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="4" y1="6" x2="18" y2="6"></line>
+              <line x1="4" y1="10" x2="18" y2="10"></line>
+              <line x1="4" y1="14" x2="13" y2="14"></line>
+              <polygon points="16,13.5 21,16.5 16,19.5" fill="currentColor" stroke="none"></polygon>
+            </svg>
+          </button>
+          <button type="button" class="tactile-icon-btn" id="np-download-btn" aria-label="Free download">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 4v11"></path>
+              <polyline points="7.5,11 12,15.5 16.5,11"></polyline>
+              <path d="M5 19h14"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Scrollable Tagged Lyrics Panel -->
+      <div class="np-lyrics-panel" id="np-lyrics-panel"></div>
+
+      <!-- Track Title & Artist -->
+      <div class="np-track-meta">
+        <div class="np-track-title" id="np-track-title"></div>
+        <div class="np-track-artist" id="np-track-artist"></div>
+      </div>
+
+      <!-- Scrubber -->
+      <div class="np-scrubber-wrap">
+        <input
+          type="range"
+          id="np-scrubber"
+          class="np-scrubber"
+          min="0"
+          max="1000"
+          value="0"
+          aria-label="Seek track position"
+        />
+        <div class="np-time-row num">
+          <span id="np-time-current">0:00</span>
+          <span id="np-time-duration">0:00</span>
+        </div>
+      </div>
+
+      <!-- Transport Controls -->
+      <div class="np-transport">
+        <button type="button" class="np-aux-btn" id="np-shuffle-btn" aria-label="Toggle shuffle" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="16,3 21,3 21,8"></polyline>
+            <line x1="4" y1="20" x2="21" y2="3"></line>
+            <polyline points="21,16 21,21 16,21"></polyline>
+            <line x1="15" y1="15" x2="21" y2="21"></line>
+            <line x1="4" y1="4" x2="9" y2="9"></line>
+          </svg>
+        </button>
+
+        <button type="button" class="np-skip-btn" id="np-prev-btn" aria-label="Previous track">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M6 6h2v12H6V6zm3.5 6l8.5 6V6l-8.5 6z"></path>
+          </svg>
+        </button>
+
+        <button type="button" class="np-play-btn" id="np-play-btn" aria-label="Play or pause">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <polygon points="8,5.5 19,12 8,18.5"></polygon>
+          </svg>
+        </button>
+
+        <button type="button" class="np-skip-btn" id="np-next-btn" aria-label="Next track">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6h-2z"></path>
+          </svg>
+        </button>
+
+        <button type="button" class="np-aux-btn" id="np-repeat-btn" aria-label="Cycle repeat mode">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="17,2 21,6 17,10"></polyline>
+            <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+            <polyline points="7,22 3,18 7,14"></polyline>
+            <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Up Next Queue Dialog -->
+  <div class="modal-backdrop" id="queue-modal-backdrop" hidden>
+    <div class="modal-card queue-modal-card" role="dialog" aria-modal="true" aria-labelledby="queue-modal-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="queue-modal-title">Up Next (0)</h2>
+        <button type="button" class="tactile-icon-btn" id="queue-modal-close" aria-label="Close queue">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="queue-list" id="queue-list"></div>
+      <div class="queue-modal-footer">
+        <button type="button" class="btn-ghost-sm" id="queue-modal-done">Close</button>
+      </div>
+    </div>
   </div>
 
   <!-- Slide-Out Navigation Drawer -->
@@ -99,7 +225,7 @@
         </svg>
         <span class="brand-wordmark">RnBStar</span>
       </button>
-      <button type="button" class="icon-btn" id="menu-close-btn" aria-label="Close navigation menu">
+      <button type="button" class="tactile-icon-btn" id="menu-close-btn" aria-label="Close navigation menu">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <line x1="18" y1="6" x2="6" y2="18"></line>
           <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -115,7 +241,7 @@
             <circle cx="12" cy="12" r="9"></circle>
             <polygon points="15.8,8.2 13.8,13.8 8.2,15.8 10.2,10.2"></polygon>
           </svg>
-          <span>Discover</span>
+          <span>Music</span>
         </button>
         <button type="button" class="drawer-nav-item" data-nav="artists">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -180,7 +306,7 @@
           <h2 class="modal-title" id="download-modal-title">Free Download</h2>
           <p class="modal-subtitle" id="download-modal-subtitle">100% free — choose your audio format</p>
         </div>
-        <button type="button" class="icon-btn" id="download-modal-close" aria-label="Close download modal">
+        <button type="button" class="tactile-icon-btn" id="download-modal-close" aria-label="Close download modal">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"></line>
             <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -231,7 +357,7 @@
           <h2 class="modal-title" id="auth-modal-title">Sign in to RnBStar</h2>
           <p class="modal-subtitle">Sync your saved releases &amp; free downloads</p>
         </div>
-        <button type="button" class="icon-btn" id="auth-modal-close" aria-label="Close sign in modal">
+        <button type="button" class="tactile-icon-btn" id="auth-modal-close" aria-label="Close sign in modal">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"></line>
             <line x1="6" y1="6" x2="18" y2="18"></line>

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   RnBStar — Bandcamp-Style Free R&B Streaming & Download App
+   RnBStar — 1K Browser Mobile Music Tab Style Free R&B Streaming & Download App
    Production-ready shell (no sample catalog data; ready for real artists & releases)
    ========================================================================== */
 
@@ -32,9 +32,10 @@
   const persisted = loadPersisted();
 
   const state = {
-    view: 'discover', // discover | artists | catalog | saved | downloads | detail
+    view: 'discover', // discover (Music Tab Home) | artists | catalog | saved | downloads | detail
     previousView: 'discover',
     selectedReleaseId: null,
+    homeFilter: 'all', // 'all' | 'Single' | 'Album'
     selectedArtistFilter: 'all', // 'all' or artistId
     catalogFilter: 'all', // 'all' | 'Single' | 'Album'
     globalSearch: '',
@@ -43,6 +44,8 @@
     downloadHistory: Array.isArray(persisted?.downloadHistory) ? persisted.downloadHistory : [],
     user: persisted?.user || null, // Starts unauthenticated per 1K Theme
     pendingDownloadReleaseId: null,
+    showNowPlaying: false,
+    showQueueModal: false,
   };
 
   function persistState() {
@@ -72,8 +75,47 @@
     return RELEASES.filter((r) => r.artistId === artistId).length;
   }
 
+  function inferTrackFormat(rel, track) {
+    if (track?.format) return String(track.format).toUpperCase();
+    if (rel?.format) return String(rel.format).toUpperCase();
+    if (rel?.downloads?.flac) return 'FLAC';
+    if (rel?.downloads?.wav) return 'WAV';
+    if (rel?.downloads?.mp3) return 'MP3';
+    const url = String(track?.audioUrl || '').toLowerCase();
+    if (url.endsWith('.flac')) return 'FLAC';
+    if (url.endsWith('.wav')) return 'WAV';
+    if (url.endsWith('.mp3')) return 'MP3';
+    if (url.endsWith('.m4a')) return 'M4A';
+    return 'FLAC';
+  }
+
+  function getAllTracks() {
+    const items = [];
+    RELEASES.forEach((rel) => {
+      const artist = getArtist(rel.artistId);
+      const tracks = Array.isArray(rel.tracks) ? rel.tracks : [];
+      tracks.forEach((track, idx) => {
+        items.push({
+          key: `${rel.id}::${idx}`,
+          releaseId: rel.id,
+          trackIndex: idx,
+          title: track.title || rel.title || 'Untitled',
+          artistId: rel.artistId || '',
+          artistName: artist ? artist.name : track.artist || rel.artistName || 'Unknown Artist',
+          type: rel.type || 'Single',
+          genre: rel.genre || '',
+          duration: Number(track.duration || 0),
+          formatLabel: inferTrackFormat(rel, track),
+          audioUrl: track.audioUrl || '',
+          lyricsLines: getReleaseLyrics(rel, track),
+        });
+      });
+    });
+    return items;
+  }
+
   /* ------------------------------------------------------------------------
-     3. Artwork & Avatar Helpers
+     3. Artwork, Lyrics & Formatting Helpers
      ------------------------------------------------------------------------ */
 
   function getReleaseCoverUrl(release) {
@@ -189,8 +231,17 @@
       .replace(/"/g, '&quot;');
   }
 
+  function shuffleArray(list) {
+    const arr = list.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
   /* ------------------------------------------------------------------------
-     4. Audio Player Engine (HTML5 Audio for real tracks + Web Audio fallback)
+     4. Audio Player Engine (Queue, Shuffle, Repeat, HTML5 Audio + Fallback)
      ------------------------------------------------------------------------ */
 
   const audioEl = new Audio();
@@ -201,11 +252,12 @@
     trackIndex: 0,
     isPlaying: false,
     currentTime: 0,
-    audioCtx: null,
-    masterGain: null,
-    stepTimer: null,
+    queue: [], // Array of { releaseId, trackIndex }
+    baseQueue: [],
+    shuffleEnabled: false,
+    repeatMode: 'off', // 'off' | 'all' | 'one'
+    isScrubbing: false,
     tickTimer: null,
-    stepIndex: 0,
   };
 
   function getCurrentRelease() {
@@ -218,23 +270,56 @@
     return rel.tracks[player.trackIndex] || rel.tracks[0];
   }
 
+  function getCurrentTrackItem() {
+    const rel = getCurrentRelease();
+    const track = getCurrentTrack();
+    if (!rel || !track) return null;
+    const artist = getArtist(rel.artistId);
+    return {
+      key: `${rel.id}::${player.trackIndex}`,
+      releaseId: rel.id,
+      trackIndex: player.trackIndex,
+      title: track.title || rel.title || 'Untitled',
+      artistName: artist ? artist.name : track.artist || rel.artistName || 'Unknown Artist',
+      type: rel.type || 'Single',
+      duration: Number(track.duration || audioEl.duration || 0),
+      formatLabel: inferTrackFormat(rel, track),
+      audioUrl: track.audioUrl || '',
+      lyricsLines: getReleaseLyrics(rel, track),
+    };
+  }
+
+  function getQueueIndex() {
+    return player.queue.findIndex(
+      (q) => q.releaseId === player.releaseId && q.trackIndex === player.trackIndex
+    );
+  }
+
+  function ensureQueue() {
+    if (!player.queue.length) {
+      const all = getAllTracks().map((t) => ({ releaseId: t.releaseId, trackIndex: t.trackIndex }));
+      player.baseQueue = all.slice();
+      player.queue = player.shuffleEnabled ? shuffleArray(all) : all;
+    }
+  }
+
   audioEl.addEventListener('timeupdate', () => {
-    if (!audioEl.paused) {
+    if (!audioEl.paused && !player.isScrubbing) {
       player.currentTime = audioEl.currentTime;
       updatePlaybackUI();
     }
   });
 
+  audioEl.addEventListener('loadedmetadata', () => {
+    updatePlaybackUI();
+  });
+
   audioEl.addEventListener('ended', () => {
-    playNextTrack();
+    handleTrackEnded();
   });
 
   function stopAudioPlayback() {
     audioEl.pause();
-    if (player.stepTimer) {
-      clearInterval(player.stepTimer);
-      player.stepTimer = null;
-    }
     if (player.tickTimer) {
       clearInterval(player.tickTimer);
       player.tickTimer = null;
@@ -264,16 +349,26 @@
 
     // Fallback timer if a track has metadata without an audioUrl
     player.tickTimer = setInterval(() => {
-      if (!player.isPlaying) return;
+      if (!player.isPlaying || player.isScrubbing) return;
       const t = getCurrentTrack();
       if (!t) return;
       player.currentTime += 0.25;
       if (player.currentTime >= (t.duration || 180)) {
-        playNextTrack();
+        handleTrackEnded();
         return;
       }
       updatePlaybackUI();
     }, 250);
+  }
+
+  function handleTrackEnded() {
+    if (player.repeatMode === 'one') {
+      player.currentTime = 0;
+      startTrackPlayback();
+      updatePlaybackUI();
+      return;
+    }
+    playNextTrack(true);
   }
 
   function togglePlayPause() {
@@ -286,50 +381,107 @@
       startTrackPlayback();
     }
     updatePlaybackUI();
+    if (state.view === 'discover') {
+      renderCurrentView();
+    }
   }
 
-  function playTrack(releaseId, trackIndex = 0) {
+  function playTrack(releaseId, trackIndex = 0, queueSource = null) {
     const rel = getRelease(releaseId);
-    if (!rel || !rel.tracks.length) return;
+    if (!rel || !Array.isArray(rel.tracks) || !rel.tracks.length) return;
+
+    if (Array.isArray(queueSource) && queueSource.length) {
+      const normalized = queueSource.map((item) => ({
+        releaseId: item.releaseId,
+        trackIndex: item.trackIndex,
+      }));
+      player.baseQueue = normalized.slice();
+      player.queue = normalized.slice();
+    } else {
+      ensureQueue();
+    }
 
     const sameTrack = player.releaseId === releaseId && player.trackIndex === trackIndex;
     if (sameTrack) {
       togglePlayPause();
       return;
     }
+
     player.releaseId = releaseId;
     player.trackIndex = trackIndex;
     player.currentTime = 0;
-    player.stepIndex = 0;
     player.isPlaying = true;
     startTrackPlayback();
     updatePlaybackUI();
-    if (state.view === 'detail' && state.selectedReleaseId === releaseId) {
+    if (state.view === 'discover' || (state.view === 'detail' && state.selectedReleaseId === releaseId)) {
       renderCurrentView();
     }
   }
 
-  function playNextTrack() {
-    const rel = getCurrentRelease();
-    if (!rel || !RELEASES.length) return;
+  function playNextTrack(fromAutoEnd = false) {
+    ensureQueue();
+    if (!player.queue.length) return;
 
-    if (player.trackIndex + 1 < rel.tracks.length) {
-      player.trackIndex += 1;
-    } else {
-      const relIdx = RELEASES.findIndex((r) => r.id === rel.id);
-      const nextRel = RELEASES[(relIdx + 1) % RELEASES.length];
-      player.releaseId = nextRel.id;
-      player.trackIndex = 0;
+    const idx = getQueueIndex();
+    let nextIdx = idx + 1;
+    if (nextIdx >= player.queue.length) {
+      if (fromAutoEnd && player.repeatMode === 'off') {
+        player.isPlaying = false;
+        player.currentTime = 0;
+        stopAudioPlayback();
+        updatePlaybackUI();
+        if (state.view === 'discover') renderCurrentView();
+        return;
+      }
+      nextIdx = 0;
     }
+
+    const next = player.queue[nextIdx];
+    player.releaseId = next.releaseId;
+    player.trackIndex = next.trackIndex;
     player.currentTime = 0;
-    player.stepIndex = 0;
-    if (player.isPlaying) {
+    if (player.isPlaying || !fromAutoEnd) {
+      player.isPlaying = true;
       startTrackPlayback();
     }
     updatePlaybackUI();
-    if (state.view === 'detail') {
+    if (state.view === 'discover' || state.view === 'detail') {
       renderCurrentView();
     }
+  }
+
+  function playPrevTrack() {
+    ensureQueue();
+    if (!player.queue.length) return;
+
+    if (player.currentTime > 3) {
+      seekToSeconds(0);
+      return;
+    }
+
+    const idx = getQueueIndex();
+    const prevIdx = idx <= 0 ? player.queue.length - 1 : idx - 1;
+    const prev = player.queue[prevIdx];
+    player.releaseId = prev.releaseId;
+    player.trackIndex = prev.trackIndex;
+    player.currentTime = 0;
+    player.isPlaying = true;
+    startTrackPlayback();
+    updatePlaybackUI();
+    if (state.view === 'discover' || state.view === 'detail') {
+      renderCurrentView();
+    }
+  }
+
+  function seekToSeconds(seconds) {
+    const track = getCurrentTrack();
+    if (!track) return;
+    const duration = track.duration || audioEl.duration || 0;
+    player.currentTime = Math.max(0, Math.min(duration || seconds, seconds));
+    if (track.audioUrl && audioEl.src === track.audioUrl) {
+      audioEl.currentTime = player.currentTime;
+    }
+    updatePlaybackUI();
   }
 
   function seekToRatio(releaseId, ratio) {
@@ -339,7 +491,6 @@
     if (player.releaseId !== releaseId) {
       player.releaseId = releaseId;
       player.trackIndex = 0;
-      player.stepIndex = 0;
     }
     const track = getCurrentTrack();
     if (!track) return;
@@ -354,6 +505,29 @@
     updatePlaybackUI();
   }
 
+  function toggleShuffle() {
+    player.shuffleEnabled = !player.shuffleEnabled;
+    ensureQueue();
+    if (player.shuffleEnabled) {
+      const current = player.queue[getQueueIndex()];
+      const rest = player.queue.filter(
+        (q) => !(current && q.releaseId === current.releaseId && q.trackIndex === current.trackIndex)
+      );
+      player.queue = current ? [current, ...shuffleArray(rest)] : shuffleArray(player.queue);
+    } else if (player.baseQueue.length) {
+      player.queue = player.baseQueue.slice();
+    }
+    updatePlaybackUI();
+    if (state.showQueueModal) renderQueueModal();
+  }
+
+  function cycleRepeatMode() {
+    const order = ['off', 'all', 'one'];
+    const nextIdx = (order.indexOf(player.repeatMode) + 1) % order.length;
+    player.repeatMode = order[nextIdx];
+    updatePlaybackUI();
+  }
+
   /* ------------------------------------------------------------------------
      5. UI Helpers & Icons
      ------------------------------------------------------------------------ */
@@ -361,6 +535,14 @@
   const ICONS = {
     play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="8,5.5 19,12 8,18.5"></polygon></svg>',
     pause: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5.5" width="3.8" height="13" rx="1"></rect><rect x="13.7" y="5.5" width="3.8" height="13" rx="1"></rect></svg>',
+    musicNote: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"></path></svg>',
+    graphicEq: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="10" width="2.4" height="4" rx="1.2"></rect><rect x="8.2" y="6" width="2.4" height="12" rx="1.2"></rect><rect x="12.4" y="3.5" width="2.4" height="17" rx="1.2"></rect><rect x="16.6" y="7.5" width="2.4" height="9" rx="1.2"></rect></svg>',
+    shuffle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16,3 21,3 21,8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21,16 21,21 16,21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>',
+    repeat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17,2 21,6 17,10"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7,22 3,18 7,14"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>',
+    repeatOne: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17,2 21,6 17,10"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7,22 3,18 7,14"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path><text x="12" y="15" text-anchor="middle" fill="currentColor" stroke="none" font-size="8.5" font-weight="700">1</text></svg>',
+    lyrics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H8l-4 4V6a1 1 0 0 1 1-1z"></path><line x1="8" y1="9.5" x2="16" y2="9.5"></line><line x1="8" y1="13" x2="13" y2="13"></line></svg>',
+    searchOpen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="20" y1="20" x2="16.2" y2="16.2"></line></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>',
     bookmarkOutline: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4.2L5 20V5a1 1 0 0 1 1-1z"></path></svg>',
     bookmarkFilled: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4.2L5 20V5a1 1 0 0 1 1-1z"></path></svg>',
     download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"></path><polyline points="7.5,11 12,15.5 16.5,11"></polyline><path d="M5 19h14"></path></svg>',
@@ -407,37 +589,92 @@
     }
   }
 
+  let lastRenderedLyricsKey = null;
+
+  function updateNowPlayingOverlay() {
+    const overlay = document.getElementById('now-playing-overlay');
+    const item = getCurrentTrackItem();
+    if (!state.showNowPlaying || !item) {
+      overlay.hidden = true;
+      return;
+    }
+
+    overlay.hidden = false;
+
+    const duration = item.duration || 0;
+    const ratio = duration > 0 ? Math.min(1, player.currentTime / duration) : 0;
+
+    document.getElementById('np-track-title').textContent = item.title;
+    document.getElementById('np-track-artist').textContent = item.artistName;
+
+    const scrubber = document.getElementById('np-scrubber');
+    if (!player.isScrubbing) {
+      scrubber.value = String(Math.round(ratio * 1000));
+    }
+    scrubber.style.setProperty('--progress', `${(ratio * 100).toFixed(2)}%`);
+
+    document.getElementById('np-time-current').textContent = formatTime(player.currentTime);
+    document.getElementById('np-time-duration').textContent = formatTime(duration);
+
+    const npPlayBtn = document.getElementById('np-play-btn');
+    npPlayBtn.innerHTML = player.isPlaying ? ICONS.pause : ICONS.play;
+    npPlayBtn.setAttribute('aria-label', player.isPlaying ? 'Pause' : 'Play');
+
+    const shuffleBtn = document.getElementById('np-shuffle-btn');
+    shuffleBtn.classList.toggle('active', player.shuffleEnabled);
+    shuffleBtn.setAttribute('aria-pressed', String(player.shuffleEnabled));
+
+    const repeatBtn = document.getElementById('np-repeat-btn');
+    repeatBtn.classList.toggle('active', player.repeatMode !== 'off');
+    repeatBtn.innerHTML = player.repeatMode === 'one' ? ICONS.repeatOne : ICONS.repeat;
+
+    if (lastRenderedLyricsKey !== item.key) {
+      lastRenderedLyricsKey = item.key;
+      const panel = document.getElementById('np-lyrics-panel');
+      if (item.lyricsLines.length) {
+        panel.innerHTML = `<p class="np-lyrics-text">${escapeHtml(item.lyricsLines.join('\n'))}</p>`;
+      } else {
+        panel.innerHTML = `
+          <div class="np-lyrics-empty">
+            ${ICONS.lyrics}
+            <p class="np-lyrics-empty-title">No tagged lyrics found</p>
+            <p class="np-lyrics-empty-desc">Embedded lyrics appear here automatically when available.</p>
+          </div>
+        `;
+      }
+      panel.scrollTop = 0;
+    }
+  }
+
   function updatePlaybackUI() {
     const miniPlayer = document.getElementById('mini-player');
-    const rel = getCurrentRelease();
-    const track = getCurrentTrack();
+    const item = getCurrentTrackItem();
 
-    if (!rel || !track) {
+    if (!item) {
       miniPlayer.hidden = true;
       document.body.classList.add('no-player');
+      state.showNowPlaying = false;
+      updateNowPlayingOverlay();
       return;
     }
 
     miniPlayer.hidden = false;
     document.body.classList.remove('no-player');
 
-    const artist = getArtist(rel.artistId);
-    const duration = track.duration || audioEl.duration || 0;
+    const duration = item.duration || 0;
     const ratio = duration > 0 ? Math.min(1, player.currentTime / duration) : 0;
 
-    document.getElementById('mini-thumb').innerHTML = renderCoverMarkup(rel, 'release-cover-art', {
-      compact: true,
-      track,
-    });
-    document.getElementById('mini-title').textContent = track.title;
-    document.getElementById('mini-artist').textContent = artist ? artist.name : '';
+    document.getElementById('mini-title').textContent = item.title;
+    document.getElementById('mini-artist').textContent = `${item.artistName} • ${item.formatLabel}`;
     document.getElementById('mini-progress-fill').style.width = `${(ratio * 100).toFixed(2)}%`;
 
     const miniPlayBtn = document.getElementById('mini-play-btn');
     miniPlayBtn.innerHTML = player.isPlaying ? ICONS.pause : ICONS.play;
     miniPlayBtn.setAttribute('aria-label', player.isPlaying ? 'Pause' : 'Play');
 
-    if (state.view === 'detail' && state.selectedReleaseId === rel.id) {
+    updateNowPlayingOverlay();
+
+    if (state.view === 'detail' && state.selectedReleaseId === item.releaseId) {
       const detailPlay = document.getElementById('detail-play-btn');
       if (detailPlay) {
         detailPlay.innerHTML = player.isPlaying ? ICONS.pause : ICONS.play;
@@ -454,9 +691,67 @@
     }
   }
 
+  function renderQueueModal() {
+    const backdrop = document.getElementById('queue-modal-backdrop');
+    if (!state.showQueueModal) {
+      backdrop.hidden = true;
+      return;
+    }
+    backdrop.hidden = false;
+
+    const allMap = new Map(getAllTracks().map((t) => [t.key, t]));
+    const queueItems = player.queue
+      .map((q) => allMap.get(`${q.releaseId}::${q.trackIndex}`))
+      .filter(Boolean);
+
+    document.getElementById('queue-modal-title').textContent = `Up Next (${queueItems.length})`;
+    const listEl = document.getElementById('queue-list');
+    listEl.innerHTML = queueItems.length
+      ? queueItems
+          .map((item) => {
+            const active =
+              item.releaseId === player.releaseId && item.trackIndex === player.trackIndex;
+            return `
+              <button type="button" class="queue-item ${active ? 'active' : ''}" data-queue-play="${escapeHtml(item.releaseId)}" data-queue-index="${item.trackIndex}">
+                <span class="queue-item-title">${escapeHtml(item.title)}</span>
+                <span class="queue-item-dur num">${formatTime(item.duration)}</span>
+              </button>
+            `;
+          })
+          .join('')
+      : '<p class="auth-note" style="margin:0">No tracks in queue.</p>';
+  }
+
   /* ------------------------------------------------------------------------
      6. Reusable Component Renderers
      ------------------------------------------------------------------------ */
+
+  function renderAudioTrackRow(item) {
+    const isCurrent =
+      player.releaseId === item.releaseId && player.trackIndex === item.trackIndex;
+    const isPlaying = isCurrent && player.isPlaying;
+
+    return `
+      <button
+        type="button"
+        class="audio-track-row ${isCurrent ? 'current' : ''}"
+        data-home-play="${escapeHtml(item.releaseId)}"
+        data-home-index="${item.trackIndex}"
+      >
+        <span class="track-icon-box" aria-hidden="true">
+          ${isPlaying ? ICONS.graphicEq : ICONS.musicNote}
+        </span>
+        <span class="track-row-body">
+          <span class="track-row-name">${escapeHtml(item.title)}</span>
+          <span class="track-row-sub">
+            <span class="track-row-artist">${escapeHtml(item.artistName)}</span>
+            <span class="track-source-badge">${escapeHtml(item.type)}</span>
+          </span>
+        </span>
+        <span class="track-row-duration num">${formatTime(item.duration)}</span>
+      </button>
+    `;
+  }
 
   function renderReleaseCard(release) {
     const artist = getArtist(release.artistId);
@@ -530,42 +825,78 @@
     });
   }
 
+  function getFilteredHomeTracks() {
+    const allTracks = getAllTracks();
+    const needle = state.globalSearch.trim().toLowerCase();
+    return allTracks.filter((track) => {
+      const matchesType = state.homeFilter === 'all' || track.type === state.homeFilter;
+      const matchesArtist =
+        state.selectedArtistFilter === 'all' || track.artistId === state.selectedArtistFilter;
+      const matchesQuery =
+        !needle ||
+        track.title.toLowerCase().includes(needle) ||
+        track.artistName.toLowerCase().includes(needle) ||
+        track.genre.toLowerCase().includes(needle);
+      return matchesType && matchesArtist && matchesQuery;
+    });
+  }
+
   /* ------------------------------------------------------------------------
      7. Page Views
      ------------------------------------------------------------------------ */
 
   function renderDiscoverView() {
-    let list = RELEASES;
-    if (state.selectedArtistFilter !== 'all') {
-      list = list.filter((r) => r.artistId === state.selectedArtistFilter);
-    }
-    list = filterByGlobalSearch(list);
+    const allTracks = getAllTracks();
+    const singlesCount = allTracks.filter((t) => t.type === 'Single').length;
+    const albumsCount = allTracks.filter((t) => t.type === 'Album').length;
+    const filteredTracks = getFilteredHomeTracks();
+    const activeArtist =
+      state.selectedArtistFilter !== 'all' ? getArtist(state.selectedArtistFilter) : null;
+    const hasActiveFilter =
+      state.homeFilter !== 'all' ||
+      state.selectedArtistFilter !== 'all' ||
+      Boolean(state.globalSearch.trim());
 
-    const pillsHtml = ARTISTS.length
-      ? `
-        <div class="pill-row" role="tablist" aria-label="Filter by artist">
-          <button type="button" class="filter-pill ${state.selectedArtistFilter === 'all' ? 'active' : ''}" data-discover-artist="all">All</button>
-          ${ARTISTS.map(
-            (a) =>
-              `<button type="button" class="filter-pill ${state.selectedArtistFilter === a.id ? 'active' : ''}" data-discover-artist="${escapeHtml(a.id)}">${escapeHtml(a.name)}</button>`
-          ).join('')}
+    const controlsHtml = `
+      <div class="music-controls-row">
+        <div class="music-chips-scroll" role="tablist" aria-label="Filter music">
+          <button type="button" class="music-chip num ${state.homeFilter === 'all' ? 'active' : ''}" data-home-filter="all">All (${allTracks.length})</button>
+          <button type="button" class="music-chip num ${state.homeFilter === 'Single' ? 'active' : ''}" data-home-filter="Single">Singles (${singlesCount})</button>
+          <button type="button" class="music-chip num ${state.homeFilter === 'Album' ? 'active' : ''}" data-home-filter="Album">Albums (${albumsCount})</button>
+          ${
+            activeArtist
+              ? `<button type="button" class="music-chip active music-chip--artist" id="clear-artist-chip" aria-label="Clear artist filter">${escapeHtml(activeArtist.name)} <span class="chip-x">&times;</span></button>`
+              : ''
+          }
         </div>
-      `
-      : '';
+        ${
+          filteredTracks.length
+            ? `<button type="button" class="music-shuffle-btn" id="home-shuffle-btn" aria-label="Shuffle play">${ICONS.shuffle}</button>`
+            : ''
+        }
+      </div>
+    `;
 
-    const hasActiveFilter = state.selectedArtistFilter !== 'all' || Boolean(state.globalSearch.trim());
-
-    const cardsHtml = list.length
-      ? `<div class="card-stack">${list.map(renderReleaseCard).join('')}</div>`
+    const listHtml = filteredTracks.length
+      ? `<div class="music-track-list">${filteredTracks.map(renderAudioTrackRow).join('')}</div>`
       : `
-        <div class="empty-state">
-          <h3 class="empty-state-title">${hasActiveFilter ? 'No matching releases' : 'No releases yet'}</h3>
-          ${hasActiveFilter ? '<p class="empty-state-desc">Try clearing your search or selecting another artist.</p>' : ''}
-          ${hasActiveFilter ? '<button type="button" class="btn-primary" id="reset-discover-btn">Show All Releases</button>' : ''}
+        <div class="music-empty-state">
+          <div class="music-empty-icon">${ICONS.musicNote}</div>
+          <h3 class="music-empty-title">${hasActiveFilter ? 'No matching tracks found' : 'No audio files found'}</h3>
+          <p class="music-empty-desc">${
+            hasActiveFilter
+              ? 'Try clearing your search or switching filters.'
+              : 'Singles and albums will appear here once published.'
+          }</p>
+          ${
+            hasActiveFilter
+              ? '<button type="button" class="btn-ghost-sm music-empty-action" id="reset-discover-btn">Show All Music</button>'
+              : ''
+          }
         </div>
       `;
 
-    return `${pillsHtml}${cardsHtml}`;
+    return `${controlsHtml}${listHtml}`;
   }
 
   function renderArtistsView() {
@@ -658,7 +989,7 @@
             <div class="empty-state">
               <h3 class="empty-state-title">No saved releases yet</h3>
               <p class="empty-state-desc">Tap the bookmark icon on any single or album to save it here.</p>
-              <button type="button" class="btn-primary" data-go-view="discover">Explore Discover</button>
+              <button type="button" class="btn-primary" data-go-view="discover">Back to Music</button>
             </div>
           `
       }
@@ -708,7 +1039,7 @@
             <div class="empty-state">
               <h3 class="empty-state-title">No downloads yet</h3>
               <p class="empty-state-desc">Every release on RnBStar is 100% free in FLAC, WAV, or MP3.</p>
-              <button type="button" class="btn-primary" data-go-view="discover">Discover Free Music</button>
+              <button type="button" class="btn-primary" data-go-view="discover">Browse Music</button>
             </div>
           `
       }
@@ -747,7 +1078,7 @@
         <div class="empty-state">
           <h3 class="empty-state-title">Release not found</h3>
           <p class="empty-state-desc">This release is no longer available.</p>
-          <button type="button" class="btn-primary" data-go-view="discover">Back to Discover</button>
+          <button type="button" class="btn-primary" data-go-view="discover">Back to Music</button>
         </div>
       `;
     }
@@ -1062,6 +1393,7 @@
       const opening = searchBar.hidden;
       searchBar.hidden = !opening;
       searchToggle.setAttribute('aria-expanded', String(opening));
+      searchToggle.innerHTML = opening ? ICONS.close : ICONS.searchOpen;
       if (opening) {
         searchInput.focus();
       } else if (state.globalSearch) {
@@ -1099,27 +1431,85 @@
       });
     });
 
+    // Mini-Player events
     document.getElementById('mini-play-btn').addEventListener('click', (e) => {
       e.stopPropagation();
       togglePlayPause();
     });
     document.getElementById('mini-next-btn').addEventListener('click', (e) => {
       e.stopPropagation();
-      playNextTrack();
+      playNextTrack(false);
     });
     const miniTrigger = document.getElementById('mini-track-trigger');
     miniTrigger.addEventListener('click', () => {
-      if (player.releaseId) {
-        navigateTo('detail', { releaseId: player.releaseId });
+      if (getCurrentTrack()) {
+        state.showNowPlaying = true;
+        updateNowPlayingOverlay();
       }
     });
     miniTrigger.addEventListener('keydown', (e) => {
-      if ((e.key === 'Enter' || e.key === ' ') && player.releaseId) {
+      if ((e.key === 'Enter' || e.key === ' ') && getCurrentTrack()) {
         e.preventDefault();
-        navigateTo('detail', { releaseId: player.releaseId });
+        state.showNowPlaying = true;
+        updateNowPlayingOverlay();
       }
     });
 
+    // Now Playing Overlay events
+    document.getElementById('np-close-btn').addEventListener('click', () => {
+      state.showNowPlaying = false;
+      updateNowPlayingOverlay();
+    });
+    document.getElementById('np-queue-btn').addEventListener('click', () => {
+      state.showQueueModal = true;
+      renderQueueModal();
+    });
+    document.getElementById('np-download-btn').addEventListener('click', () => {
+      if (player.releaseId) {
+        openDownloadModal(player.releaseId);
+      }
+    });
+    document.getElementById('np-play-btn').addEventListener('click', togglePlayPause);
+    document.getElementById('np-next-btn').addEventListener('click', () => playNextTrack(false));
+    document.getElementById('np-prev-btn').addEventListener('click', playPrevTrack);
+    document.getElementById('np-shuffle-btn').addEventListener('click', toggleShuffle);
+    document.getElementById('np-repeat-btn').addEventListener('click', cycleRepeatMode);
+
+    const npScrubber = document.getElementById('np-scrubber');
+    npScrubber.addEventListener('input', (e) => {
+      player.isScrubbing = true;
+      const item = getCurrentTrackItem();
+      if (!item) return;
+      const fraction = Number(e.target.value) / 1000;
+      npScrubber.style.setProperty('--progress', `${(fraction * 100).toFixed(2)}%`);
+      document.getElementById('np-time-current').textContent = formatTime(fraction * item.duration);
+    });
+    npScrubber.addEventListener('change', (e) => {
+      const item = getCurrentTrackItem();
+      player.isScrubbing = false;
+      if (!item) return;
+      const fraction = Number(e.target.value) / 1000;
+      seekToSeconds(fraction * item.duration);
+    });
+
+    // Queue Modal events
+    const closeQueue = () => {
+      state.showQueueModal = false;
+      renderQueueModal();
+    };
+    document.getElementById('queue-modal-close').addEventListener('click', closeQueue);
+    document.getElementById('queue-modal-done').addEventListener('click', closeQueue);
+    document.getElementById('queue-modal-backdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'queue-modal-backdrop') closeQueue();
+    });
+    document.getElementById('queue-list').addEventListener('click', (e) => {
+      const row = e.target.closest('[data-queue-play]');
+      if (!row) return;
+      playTrack(row.dataset.queuePlay, Number(row.dataset.queueIndex), player.queue);
+      closeQueue();
+    });
+
+    // Download Modal events
     document.getElementById('download-modal-close').addEventListener('click', closeDownloadModal);
     document.getElementById('download-modal-backdrop').addEventListener('click', (e) => {
       if (e.target.id === 'download-modal-backdrop') closeDownloadModal();
@@ -1128,6 +1518,7 @@
       btn.addEventListener('click', () => triggerDownload(btn.dataset.format));
     });
 
+    // Auth Modal events
     document.getElementById('drawer-auth-btn').addEventListener('click', openAuthModal);
     document.getElementById('auth-modal-close').addEventListener('click', closeAuthModal);
     document.getElementById('auth-modal-backdrop').addEventListener('click', (e) => {
@@ -1182,7 +1573,38 @@
       showToast('Signed out');
     });
 
+    // Main View Event Delegation
     document.getElementById('app-view').addEventListener('click', (e) => {
+      const homeFilterBtn = e.target.closest('[data-home-filter]');
+      if (homeFilterBtn) {
+        state.homeFilter = homeFilterBtn.dataset.homeFilter;
+        renderCurrentView();
+        return;
+      }
+
+      if (e.target.closest('#clear-artist-chip')) {
+        state.selectedArtistFilter = 'all';
+        renderCurrentView();
+        return;
+      }
+
+      if (e.target.closest('#home-shuffle-btn')) {
+        const filtered = getFilteredHomeTracks();
+        if (filtered.length) {
+          const shuffled = shuffleArray(filtered);
+          player.shuffleEnabled = true;
+          playTrack(shuffled[0].releaseId, shuffled[0].trackIndex, shuffled);
+        }
+        return;
+      }
+
+      const homeTrackRow = e.target.closest('[data-home-play]');
+      if (homeTrackRow) {
+        const filtered = getFilteredHomeTracks();
+        playTrack(homeTrackRow.dataset.homePlay, Number(homeTrackRow.dataset.homeIndex), filtered);
+        return;
+      }
+
       const saveBtn = e.target.closest('[data-toggle-save]');
       if (saveBtn) {
         e.stopPropagation();
@@ -1194,13 +1616,6 @@
       if (dlBtn) {
         e.stopPropagation();
         openDownloadModal(dlBtn.dataset.openDownload);
-        return;
-      }
-
-      const artistFilterBtn = e.target.closest('[data-discover-artist]');
-      if (artistFilterBtn) {
-        state.selectedArtistFilter = artistFilterBtn.dataset.discoverArtist;
-        renderCurrentView();
         return;
       }
 
@@ -1263,6 +1678,7 @@
       }
 
       if (e.target.closest('#reset-discover-btn')) {
+        state.homeFilter = 'all';
         state.selectedArtistFilter = 'all';
         state.globalSearch = '';
         searchInput.value = '';
@@ -1281,9 +1697,16 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        closeDrawer();
-        closeDownloadModal();
-        closeAuthModal();
+        if (state.showQueueModal) {
+          closeQueue();
+        } else if (state.showNowPlaying) {
+          state.showNowPlaying = false;
+          updateNowPlayingOverlay();
+        } else {
+          closeDrawer();
+          closeDownloadModal();
+          closeAuthModal();
+        }
       }
     });
   }
