@@ -10,8 +10,13 @@
      1. Catalog Data (Empty by default — ready for real artists & releases)
      ------------------------------------------------------------------------ */
 
-  const ARTISTS = [];
-  const RELEASES = [];
+  // Set this to your deployed Cloudflare Worker URL (e.g. 'https://rnbstar-api.<your-subdomain>.workers.dev')
+  const API_BASE = window.RNBSTAR_API_BASE || localStorage.getItem('rnbstar_api_base') || '';
+
+  let ARTISTS = [];
+  let RELEASES = [];
+  let catalogLoading = Boolean(API_BASE);
+  let catalogError = '';
 
   /* ------------------------------------------------------------------------
      2. Persistence & App State
@@ -38,6 +43,8 @@
     homeFilter: 'all', // 'all' | 'Single' | 'Album'
     selectedArtistFilter: 'all', // 'all' or artistId
     catalogFilter: 'all', // 'all' | 'Single' | 'Album'
+    savedFilter: 'all', // 'all' | 'Single' | 'Album'
+    searchOpen: false,
     globalSearch: '',
     artistSearch: '',
     savedIds: Array.isArray(persisted?.savedIds) ? persisted.savedIds : [],
@@ -845,61 +852,114 @@
      7. Page Views
      ------------------------------------------------------------------------ */
 
-  function renderDiscoverView() {
-    const allTracks = getAllTracks();
-    const singlesCount = allTracks.filter((t) => t.type === 'Single').length;
-    const albumsCount = allTracks.filter((t) => t.type === 'Album').length;
-    const filteredTracks = getFilteredHomeTracks();
-    const activeArtist =
-      state.selectedArtistFilter !== 'all' ? getArtist(state.selectedArtistFilter) : null;
+  function renderViewSearchBar(placeholder) {
+    if (!state.searchOpen) return '';
+    return `
+      <div class="view-search-wrap" id="view-search-bar">
+        <input
+          type="search"
+          id="global-search-input"
+          class="music-search-input"
+          placeholder="${escapeHtml(placeholder)}"
+          value="${escapeHtml(state.globalSearch)}"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button type="button" class="search-clear-btn" id="global-search-clear" aria-label="Clear search" ${state.globalSearch ? '' : 'hidden'}>
+          ${ICONS.close}
+        </button>
+      </div>
+    `;
+  }
+
+  function renderDiscoverResultsHtml(allTracks = getAllTracks(), filteredTracks = getFilteredHomeTracks()) {
     const hasActiveFilter =
       state.homeFilter !== 'all' ||
       state.selectedArtistFilter !== 'all' ||
       Boolean(state.globalSearch.trim());
 
-    const controlsHtml = `
-      <div class="music-controls-row">
-        <div class="music-chips-scroll" role="tablist" aria-label="Filter music">
-          <button type="button" class="music-chip num ${state.homeFilter === 'all' ? 'active' : ''}" data-home-filter="all">All (${allTracks.length})</button>
-          <button type="button" class="music-chip num ${state.homeFilter === 'Single' ? 'active' : ''}" data-home-filter="Single">Singles (${singlesCount})</button>
-          <button type="button" class="music-chip num ${state.homeFilter === 'Album' ? 'active' : ''}" data-home-filter="Album">Albums (${albumsCount})</button>
-          ${
-            activeArtist
-              ? `<button type="button" class="music-chip active music-chip--artist" id="clear-artist-chip" aria-label="Clear artist filter">${escapeHtml(activeArtist.name)} <span class="chip-x">&times;</span></button>`
-              : ''
-          }
+    if (catalogLoading && !allTracks.length) {
+      return `
+        <div class="music-empty-state">
+          <div class="music-empty-icon">${ICONS.musicNote}</div>
+          <h3 class="music-empty-title">Loading music...</h3>
+          <p class="music-empty-desc">Fetching catalog from RnBStar API.</p>
         </div>
+      `;
+    }
+    if (filteredTracks.length) {
+      return `<div class="music-track-list">${filteredTracks.map(renderAudioTrackRow).join('')}</div>`;
+    }
+    return `
+      <div class="music-empty-state">
+        <div class="music-empty-icon">${ICONS.musicNote}</div>
+        <h3 class="music-empty-title">${catalogError ? 'Could not load catalog' : hasActiveFilter ? 'No matching tracks found' : 'No audio files found'}</h3>
+        <p class="music-empty-desc">${
+          hasActiveFilter
+            ? 'Try clearing your search or switching filters.'
+            : 'Singles and albums will appear here once published.'
+        }</p>
         ${
-          filteredTracks.length
-            ? `<button type="button" class="music-shuffle-btn" id="home-shuffle-btn" aria-label="Shuffle play">${ICONS.shuffle}</button>`
+          hasActiveFilter
+            ? '<button type="button" class="btn-ghost-sm music-empty-action" id="reset-discover-btn">Show All Music</button>'
             : ''
         }
       </div>
     `;
-
-    const listHtml = filteredTracks.length
-      ? `<div class="music-track-list">${filteredTracks.map(renderAudioTrackRow).join('')}</div>`
-      : `
-        <div class="music-empty-state">
-          <div class="music-empty-icon">${ICONS.musicNote}</div>
-          <h3 class="music-empty-title">${hasActiveFilter ? 'No matching tracks found' : 'No audio files found'}</h3>
-          <p class="music-empty-desc">${
-            hasActiveFilter
-              ? 'Try clearing your search or switching filters.'
-              : 'Singles and albums will appear here once published.'
-          }</p>
-          ${
-            hasActiveFilter
-              ? '<button type="button" class="btn-ghost-sm music-empty-action" id="reset-discover-btn">Show All Music</button>'
-              : ''
-          }
-        </div>
-      `;
-
-    return `${controlsHtml}${listHtml}`;
   }
 
-  function renderArtistsView() {
+  function getFilteredCatalogReleases() {
+    let list = RELEASES;
+    if (state.catalogFilter !== 'all') {
+      list = list.filter((r) => r.type === state.catalogFilter);
+    }
+    return filterByGlobalSearch(list);
+  }
+
+  function renderCatalogResultsHtml(list = getFilteredCatalogReleases()) {
+    if (list.length) {
+      return `<div class="card-stack">${list.map(renderReleaseCard).join('')}</div>`;
+    }
+    return `
+      <div class="empty-state">
+        <h3 class="empty-state-title">${RELEASES.length ? 'No releases found' : 'No releases yet'}</h3>
+        <p class="empty-state-desc">${
+          RELEASES.length
+            ? 'Try a different filter or clear your search.'
+            : 'All free singles and albums will appear here once published.'
+        }</p>
+      </div>
+    `;
+  }
+
+  function getFilteredSavedReleases() {
+    let list = RELEASES.filter((r) => state.savedIds.includes(r.id));
+    if (state.savedFilter !== 'all') {
+      list = list.filter((r) => r.type === state.savedFilter);
+    }
+    return filterByGlobalSearch(list);
+  }
+
+  function renderSavedResultsHtml(list = getFilteredSavedReleases()) {
+    if (list.length) {
+      return `<div class="card-stack">${list.map(renderReleaseCard).join('')}</div>`;
+    }
+    const hasSavedAny = RELEASES.some((r) => state.savedIds.includes(r.id));
+    const hasFilter = state.savedFilter !== 'all' || Boolean(state.globalSearch.trim());
+    return `
+      <div class="empty-state">
+        <h3 class="empty-state-title">${hasSavedAny && hasFilter ? 'No matching saved releases' : 'No saved releases yet'}</h3>
+        <p class="empty-state-desc">${
+          hasSavedAny && hasFilter
+            ? 'Try a different filter or clear your search.'
+            : 'Tap the bookmark icon on any single or album to save it here.'
+        }</p>
+        ${hasSavedAny && hasFilter ? '' : '<button type="button" class="btn-primary" data-go-view="discover">Back to Music</button>'}
+      </div>
+    `;
+  }
+
+  function renderArtistsResultsHtml() {
     const q = (state.artistSearch || state.globalSearch).trim().toLowerCase();
     let list = ARTISTS;
     if (q) {
@@ -910,8 +970,7 @@
           (a.location && a.location.toLowerCase().includes(q))
       );
     }
-
-    const listHtml = list.length
+    return list.length
       ? `<div class="card-stack">${list.map(renderArtistCard).join('')}</div>`
       : `
         <div class="empty-state">
@@ -919,7 +978,67 @@
           ${q ? '<p class="empty-state-desc">Try a different artist name, genre, or city.</p>' : ''}
         </div>
       `;
+  }
 
+  function updateActiveViewResults() {
+    const resultsEl = document.getElementById('view-results');
+    if (!resultsEl) return;
+    if (state.view === 'discover') {
+      const allTracks = getAllTracks();
+      const filteredTracks = getFilteredHomeTracks();
+      resultsEl.innerHTML = renderDiscoverResultsHtml(allTracks, filteredTracks);
+      const shuffleBtn = document.getElementById('home-shuffle-btn');
+      if (shuffleBtn) shuffleBtn.hidden = !filteredTracks.length;
+    } else if (state.view === 'catalog') {
+      const list = getFilteredCatalogReleases();
+      resultsEl.innerHTML = renderCatalogResultsHtml(list);
+      const subEl = document.getElementById('catalog-subtitle');
+      if (subEl) subEl.innerHTML = `All free releases &bull; ${list.length} tracks &amp; albums`;
+    } else if (state.view === 'saved') {
+      resultsEl.innerHTML = renderSavedResultsHtml();
+    } else if (state.view === 'artists') {
+      resultsEl.innerHTML = renderArtistsResultsHtml();
+    }
+  }
+
+  function renderDiscoverView() {
+    const allTracks = getAllTracks();
+    const singlesCount = allTracks.filter((t) => t.type === 'Single').length;
+    const albumsCount = allTracks.filter((t) => t.type === 'Album').length;
+    const filteredTracks = getFilteredHomeTracks();
+    const activeArtist =
+      state.selectedArtistFilter !== 'all' ? getArtist(state.selectedArtistFilter) : null;
+    const searchActive = state.searchOpen || Boolean(state.globalSearch.trim());
+
+    const controlsHtml = `
+      <div class="music-controls-row">
+        <div class="music-chips-scroll" role="tablist" aria-label="Filter music">
+          <button type="button" class="music-chip num ${state.homeFilter === 'all' ? 'active' : ''}" data-home-filter="all">All (${allTracks.length})</button>
+          <button type="button" class="music-chip num ${state.homeFilter === 'Single' ? 'active' : ''}" data-home-filter="Single">Singles (${singlesCount})</button>
+          <button type="button" class="music-chip num ${state.homeFilter === 'Album' ? 'active' : ''}" data-home-filter="Album">Albums (${albumsCount})</button>
+          <button type="button" class="music-chip music-chip--search ${searchActive ? 'active' : ''}" data-toggle-search aria-expanded="${state.searchOpen}" aria-controls="view-search-bar">
+            ${ICONS.searchOpen}<span>Search</span>
+          </button>
+        </div>
+        <button type="button" class="music-shuffle-btn" id="home-shuffle-btn" aria-label="Shuffle play" ${filteredTracks.length ? '' : 'hidden'}>${ICONS.shuffle}</button>
+      </div>
+      ${
+        activeArtist
+          ? `<div class="active-filter-row">
+              <button type="button" class="music-chip active music-chip--artist" id="clear-artist-chip" aria-label="Clear artist filter">
+                <span>${escapeHtml(activeArtist.name)}</span>
+                <span class="chip-x">&times;</span>
+              </button>
+            </div>`
+          : ''
+      }
+      ${renderViewSearchBar('Filter songs, artists...')}
+    `;
+
+    return `${controlsHtml}<div id="view-results">${renderDiscoverResultsHtml(allTracks, filteredTracks)}</div>`;
+  }
+
+  function renderArtistsView() {
     return `
       <div class="page-header">
         <h1 class="page-title">Artists</h1>
@@ -936,63 +1055,50 @@
           spellcheck="false"
         />
       </div>
-      ${listHtml}
+      <div id="view-results">${renderArtistsResultsHtml()}</div>
     `;
   }
 
   function renderCatalogView() {
-    let list = RELEASES;
-    if (state.catalogFilter !== 'all') {
-      list = list.filter((r) => r.type === state.catalogFilter);
-    }
-    list = filterByGlobalSearch(list);
+    const list = getFilteredCatalogReleases();
+    const searchActive = state.searchOpen || Boolean(state.globalSearch.trim());
 
     return `
       <div class="page-header">
         <h1 class="page-title">Singles &amp; Albums</h1>
-        <p class="page-subtitle num">All free releases &bull; ${list.length} tracks &amp; albums</p>
+        <p class="page-subtitle num" id="catalog-subtitle">All free releases &bull; ${list.length} tracks &amp; albums</p>
       </div>
       <div class="pill-row" role="tablist" aria-label="Filter by release type">
         <button type="button" class="filter-pill ${state.catalogFilter === 'all' ? 'active' : ''}" data-catalog-filter="all">All</button>
         <button type="button" class="filter-pill ${state.catalogFilter === 'Single' ? 'active' : ''}" data-catalog-filter="Single">Singles</button>
         <button type="button" class="filter-pill ${state.catalogFilter === 'Album' ? 'active' : ''}" data-catalog-filter="Album">Albums</button>
+        <button type="button" class="filter-pill filter-pill--search ${searchActive ? 'active' : ''}" data-toggle-search aria-expanded="${state.searchOpen}" aria-controls="view-search-bar">
+          ${ICONS.searchOpen}<span>Search</span>
+        </button>
       </div>
-      ${
-        list.length
-          ? `<div class="card-stack">${list.map(renderReleaseCard).join('')}</div>`
-          : `
-            <div class="empty-state">
-              <h3 class="empty-state-title">${RELEASES.length ? 'No releases found' : 'No releases yet'}</h3>
-              <p class="empty-state-desc">${
-                RELEASES.length
-                  ? 'Try a different filter or clear your search.'
-                  : 'All free singles and albums will appear here once published.'
-              }</p>
-            </div>
-          `
-      }
+      ${renderViewSearchBar('Search singles & albums...')}
+      <div id="view-results">${renderCatalogResultsHtml(list)}</div>
     `;
   }
 
   function renderSavedView() {
-    let list = RELEASES.filter((r) => state.savedIds.includes(r.id));
-    list = filterByGlobalSearch(list);
+    const list = getFilteredSavedReleases();
+    const searchActive = state.searchOpen || Boolean(state.globalSearch.trim());
 
     return `
       <div class="page-header">
         <h1 class="page-title">Saved Releases</h1>
       </div>
-      ${
-        list.length
-          ? `<div class="card-stack">${list.map(renderReleaseCard).join('')}</div>`
-          : `
-            <div class="empty-state">
-              <h3 class="empty-state-title">No saved releases yet</h3>
-              <p class="empty-state-desc">Tap the bookmark icon on any single or album to save it here.</p>
-              <button type="button" class="btn-primary" data-go-view="discover">Back to Music</button>
-            </div>
-          `
-      }
+      <div class="pill-row" role="tablist" aria-label="Filter saved releases">
+        <button type="button" class="filter-pill ${state.savedFilter === 'all' ? 'active' : ''}" data-saved-filter="all">All</button>
+        <button type="button" class="filter-pill ${state.savedFilter === 'Single' ? 'active' : ''}" data-saved-filter="Single">Singles</button>
+        <button type="button" class="filter-pill ${state.savedFilter === 'Album' ? 'active' : ''}" data-saved-filter="Album">Albums</button>
+        <button type="button" class="filter-pill filter-pill--search ${searchActive ? 'active' : ''}" data-toggle-search aria-expanded="${state.searchOpen}" aria-controls="view-search-bar">
+          ${ICONS.searchOpen}<span>Search</span>
+        </button>
+      </div>
+      ${renderViewSearchBar('Search saved releases...')}
+      <div id="view-results">${renderSavedResultsHtml(list)}</div>
     `;
   }
 
@@ -1212,20 +1318,6 @@
     container.innerHTML = html;
     updateDrawerCounts();
     updatePlaybackUI();
-
-    const artistInput = document.getElementById('artist-search-input');
-    if (artistInput) {
-      artistInput.addEventListener('input', (e) => {
-        state.artistSearch = e.target.value;
-        const caret = e.target.selectionStart;
-        renderCurrentView();
-        const fresh = document.getElementById('artist-search-input');
-        if (fresh) {
-          fresh.focus();
-          fresh.setSelectionRange(caret, caret);
-        }
-      });
-    }
   }
 
   /* ------------------------------------------------------------------------
@@ -1240,6 +1332,9 @@
       state.selectedReleaseId = opts.releaseId;
     } else {
       state.selectedReleaseId = null;
+    }
+    if (!state.globalSearch.trim()) {
+      state.searchOpen = false;
     }
     state.view = viewName;
     closeDrawer();
@@ -1319,7 +1414,15 @@
       return;
     }
     const artist = getArtist(rel.artistId);
-    const downloadUrl = rel.downloads?.[format.toLowerCase()] || rel.tracks?.[0]?.audioUrl || null;
+    const activeTrack =
+      player.releaseId === rel.id ? rel.tracks?.[player.trackIndex] || rel.tracks?.[0] : rel.tracks?.[0];
+    const fmtKey = format.toLowerCase();
+    const downloadUrl =
+      activeTrack?.downloads?.[fmtKey] ||
+      rel.downloads?.[fmtKey] ||
+      activeTrack?.audioUrl ||
+      rel.tracks?.[0]?.audioUrl ||
+      null;
 
     if (downloadUrl) {
       const a = document.createElement('a');
@@ -1382,43 +1485,6 @@
     document.getElementById('drawer-brand-btn').addEventListener('click', () => {
       state.selectedArtistFilter = 'all';
       navigateTo('discover');
-    });
-
-    const searchToggle = document.getElementById('search-toggle-btn');
-    const searchBar = document.getElementById('inline-search-bar');
-    const searchInput = document.getElementById('global-search-input');
-    const searchClear = document.getElementById('global-search-clear');
-
-    searchToggle.addEventListener('click', () => {
-      const opening = searchBar.hidden;
-      searchBar.hidden = !opening;
-      searchToggle.setAttribute('aria-expanded', String(opening));
-      searchToggle.innerHTML = opening ? ICONS.close : ICONS.searchOpen;
-      if (opening) {
-        searchInput.focus();
-      } else if (state.globalSearch) {
-        state.globalSearch = '';
-        searchInput.value = '';
-        searchClear.hidden = true;
-        renderCurrentView();
-      }
-    });
-
-    searchInput.addEventListener('input', (e) => {
-      state.globalSearch = e.target.value;
-      searchClear.hidden = !state.globalSearch;
-      if (state.view === 'detail' || state.view === 'downloads') {
-        state.view = 'discover';
-      }
-      renderCurrentView();
-    });
-
-    searchClear.addEventListener('click', () => {
-      state.globalSearch = '';
-      searchInput.value = '';
-      searchClear.hidden = true;
-      searchInput.focus();
-      renderCurrentView();
     });
 
     document.getElementById('menu-open-btn').addEventListener('click', openDrawer);
@@ -1574,10 +1640,63 @@
     });
 
     // Main View Event Delegation
-    document.getElementById('app-view').addEventListener('click', (e) => {
+    const appViewEl = document.getElementById('app-view');
+
+    appViewEl.addEventListener('input', (e) => {
+      if (e.target.id === 'global-search-input') {
+        state.globalSearch = e.target.value;
+        const clearBtn = document.getElementById('global-search-clear');
+        if (clearBtn) clearBtn.hidden = !state.globalSearch;
+        updateActiveViewResults();
+        return;
+      }
+      if (e.target.id === 'artist-search-input') {
+        state.artistSearch = e.target.value;
+        updateActiveViewResults();
+      }
+    });
+
+    appViewEl.addEventListener('click', (e) => {
+      if (e.target.closest('[data-toggle-search]')) {
+        state.searchOpen = !state.searchOpen;
+        if (!state.searchOpen) {
+          state.globalSearch = '';
+        }
+        renderCurrentView();
+        if (state.searchOpen) {
+          const freshInput = document.getElementById('global-search-input');
+          if (freshInput) {
+            freshInput.focus();
+            const len = freshInput.value.length;
+            freshInput.setSelectionRange(len, len);
+          }
+        }
+        return;
+      }
+
+      if (e.target.closest('#global-search-clear')) {
+        state.globalSearch = '';
+        const freshInput = document.getElementById('global-search-input');
+        const clearBtn = document.getElementById('global-search-clear');
+        if (freshInput) {
+          freshInput.value = '';
+          freshInput.focus();
+        }
+        if (clearBtn) clearBtn.hidden = true;
+        updateActiveViewResults();
+        return;
+      }
+
       const homeFilterBtn = e.target.closest('[data-home-filter]');
       if (homeFilterBtn) {
         state.homeFilter = homeFilterBtn.dataset.homeFilter;
+        renderCurrentView();
+        return;
+      }
+
+      const savedFilterBtn = e.target.closest('[data-saved-filter]');
+      if (savedFilterBtn) {
+        state.savedFilter = savedFilterBtn.dataset.savedFilter;
         renderCurrentView();
         return;
       }
@@ -1681,8 +1800,7 @@
         state.homeFilter = 'all';
         state.selectedArtistFilter = 'all';
         state.globalSearch = '';
-        searchInput.value = '';
-        searchClear.hidden = true;
+        state.searchOpen = false;
         renderCurrentView();
         return;
       }
@@ -1703,12 +1821,42 @@
           state.showNowPlaying = false;
           updateNowPlayingOverlay();
         } else {
+          const drawerOpen = document.getElementById('nav-drawer').classList.contains('open');
+          const dlOpen = !document.getElementById('download-modal-backdrop').hidden;
+          const authOpen = !document.getElementById('auth-modal-backdrop').hidden;
           closeDrawer();
           closeDownloadModal();
           closeAuthModal();
+          if (!drawerOpen && !dlOpen && !authOpen && state.searchOpen) {
+            state.searchOpen = false;
+            state.globalSearch = '';
+            renderCurrentView();
+          }
         }
       }
     });
+  }
+
+  async function loadRemoteCatalog() {
+    if (!API_BASE) {
+      catalogLoading = false;
+      return;
+    }
+    catalogLoading = true;
+    catalogError = '';
+    renderCurrentView();
+    try {
+      const res = await fetch(`${API_BASE.replace(/\/+$/, '')}/api/catalog`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      ARTISTS = Array.isArray(data.artists) ? data.artists : [];
+      RELEASES = Array.isArray(data.releases) ? data.releases : [];
+    } catch (err) {
+      catalogError = err?.message || 'Failed to reach catalog API';
+    } finally {
+      catalogLoading = false;
+      renderCurrentView();
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -1717,4 +1865,5 @@
 
   initEvents();
   renderCurrentView();
+  loadRemoteCatalog();
 })();

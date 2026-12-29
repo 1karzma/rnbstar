@@ -1,0 +1,18 @@
+{
+  "name": "rnbstar-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Workers + D1 + R2 catalog and media backend for RnBStar",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:create": "wrangler d1 create rnbstar-db",
+    "db:migrate:local": "wrangler d1 execute rnbstar-db --local --file=./schema.sql",
+    "db:migrate:remote": "wrangler d1 execute rnbstar-db --remote --file=./schema.sql",
+    "r2:create": "wrangler r2 bucket create rnbstar-media"
+  },
+  "devDependencies": {
+    "wrangler": "^3.114.0"
+  }
+}

@@ -1,0 +1,15 @@
+name = "rnbstar-api"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "rnbstar-db"
+database_id = "7820922a-8111-4046-9a87-a6524f03ef93"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "rnbstar-media"
+
+[vars]
+CORS_ORIGIN = "*"
