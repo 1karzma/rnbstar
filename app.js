@@ -11,7 +11,7 @@
      ------------------------------------------------------------------------ */
 
   // Set this to your deployed Cloudflare Worker URL (e.g. 'https://rnbstar-api.<your-subdomain>.workers.dev')
-  const API_BASE = window.RNBSTAR_API_BASE || localStorage.getItem('rnbstar_api_base') || '';
+  const API_BASE = window.RNBSTAR_API_BASE || localStorage.getItem('rnbstar_api_base') || 'https://rnbstar-api.1archarisma.workers.dev';
 
   let ARTISTS = [];
   let RELEASES = [];
