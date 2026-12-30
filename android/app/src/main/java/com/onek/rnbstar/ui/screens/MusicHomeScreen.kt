@@ -496,10 +496,6 @@ private fun AudioTrackRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                TinyTag(text = track.type)
-                Spacer(modifier = Modifier.width(4.dp))
-                TinyTag(text = track.formatLabel)
             }
         }
 
@@ -526,24 +522,6 @@ private fun AudioTrackRow(
                 modifier = Modifier.size(17.dp)
             )
         }
-    }
-}
-
-@Composable
-private fun TinyTag(text: String) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(RnBStarColors.Surface2)
-            .padding(horizontal = 5.dp, vertical = 1.dp)
-    ) {
-        Text(
-            text = text,
-            color = RnBStarColors.TextSecondary,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1
-        )
     }
 }
 

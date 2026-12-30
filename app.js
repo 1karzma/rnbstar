@@ -736,7 +736,6 @@
           <span class="track-row-name">${escapeHtml(item.title)}</span>
           <span class="track-row-sub">
             <span class="track-row-artist">${escapeHtml(item.artistName)}</span>
-            <span class="track-source-badge">${escapeHtml(item.type)}</span>
           </span>
         </span>
         <span class="track-row-duration num">${formatTime(item.duration)}</span>

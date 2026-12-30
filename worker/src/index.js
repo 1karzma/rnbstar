@@ -186,6 +186,42 @@ async function handleMediaRequest(request, env, rawKey) {
     }
   }
 
+  if (request.method === 'HEAD') {
+    const headObj = await env.MEDIA.head(key);
+    if (!headObj) {
+      return errorResponse('Media file not found', 404, env);
+    }
+
+    const ext = key.split('.').pop()?.toLowerCase() || '';
+    const contentType =
+      headObj.httpMetadata?.contentType || CONTENT_TYPES[ext] || 'application/octet-stream';
+
+    const headers = new Headers(corsHeaders(env));
+    headers.set('Content-Type', contentType);
+    headers.set('Accept-Ranges', 'bytes');
+    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    if (headObj.httpEtag) {
+      headers.set('ETag', headObj.httpEtag);
+    }
+    if (isDownload) {
+      const filename = key.split('/').pop() || `track.${ext || 'flac'}`;
+      headers.set('Content-Disposition', `attachment; filename="${filename.replace(/"/g, '')}"`);
+    }
+
+    if (r2Range) {
+      const offset = r2Range.offset ?? (r2Range.suffix !== undefined ? Math.max(0, headObj.size - r2Range.suffix) : 0);
+      const length = r2Range.length ?? Math.max(0, headObj.size - offset);
+      const endByte = Math.min(headObj.size - 1, offset + length - 1);
+      const clampedLen = Math.max(0, endByte - offset + 1);
+      headers.set('Content-Range', `bytes ${offset}-${endByte}/${headObj.size}`);
+      headers.set('Content-Length', String(clampedLen));
+      return new Response(null, { status: 206, headers });
+    }
+
+    headers.set('Content-Length', String(headObj.size));
+    return new Response(null, { status: 200, headers });
+  }
+
   const object = await env.MEDIA.get(key, r2Range ? { range: r2Range } : undefined);
   if (!object) {
     return errorResponse('Media file not found', 404, env);
@@ -470,7 +506,7 @@ export default {
         return jsonResponse({ artists: data.artists, releases: data.releases }, 200, env);
       }
 
-      if (request.method === 'GET' && pathname.startsWith('/media/')) {
+      if ((request.method === 'GET' || request.method === 'HEAD') && pathname.startsWith('/media/')) {
         return await handleMediaRequest(request, env, pathname.slice('/media/'.length));
       }
 

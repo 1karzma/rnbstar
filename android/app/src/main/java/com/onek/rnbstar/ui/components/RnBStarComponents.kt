@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -752,7 +753,7 @@ fun RnBStarNavDrawer(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "RnBStar v1.0.1 • 100% Free Lossless FLAC",
+                text = "RnBStar v1.0.2 • 100% Free Lossless FLAC",
                 color = RnBStarColors.TextMuted,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -883,12 +884,20 @@ fun MiniPlayerBar(
                     .background(RnBStarColors.Surface2)
                     .border(1.dp, RnBStarColors.Border, RoundedCornerShape(8.dp))
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = null,
-                    tint = RnBStarColors.Accent,
-                    modifier = Modifier.size(18.dp)
-                )
+                if (playback.isBuffering) {
+                    CircularProgressIndicator(
+                        color = RnBStarColors.Accent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = RnBStarColors.Accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -901,7 +910,7 @@ fun MiniPlayerBar(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${track.artistName} • ${track.formatLabel}",
+                    text = if (playback.isBuffering) "${track.artistName} • Buffering..." else "${track.artistName} • ${track.formatLabel}",
                     color = RnBStarColors.TextSecondary,
                     fontSize = 11.sp,
                     maxLines = 1,
