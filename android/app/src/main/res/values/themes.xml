@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.RnBStar" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0C0E12</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:colorPrimary">#6EA4D8</item>
+        <item name="android:colorAccent">#6EA4D8</item>
+    </style>
+</resources>
