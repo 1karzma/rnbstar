@@ -746,20 +746,8 @@
         </div>
 
         <div class="field">
-          <label>Optional Cover Art (Catalog / Saved views)</label>
-          <div class="upload-slot">
-            <div class="upload-slot-info">
-              <div class="upload-slot-title">Cover Image (JPG / PNG / WebP)</div>
-              <div class="upload-slot-status" id="cover-upload-status">None uploaded</div>
-            </div>
-            <label class="btn btn-ghost btn-sm" for="cover-file-input">Upload</label>
-            <input type="file" id="cover-file-input" accept="image/jpeg,image/png,image/webp" />
-          </div>
-        </div>
-
-        <div class="field">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-            <label style="margin:0">Tracks &amp; Audio Uploads (R2)</label>
+            <label style="margin:0">Tracks &amp; Lossless FLAC Uploads (R2)</label>
             <button type="button" class="btn btn-ghost btn-sm hidden" id="add-track-btn">+ Add Track</button>
           </div>
           <div id="tracks-container"></div>
@@ -795,7 +783,6 @@
         editingReleaseId: null,
         editorType: 'Single',
         editorStatus: 'published',
-        editorCoverKey: '',
         editorTracks: [],
       };
 
@@ -916,9 +903,8 @@
           .map((rel) => {
             const firstTrack = rel.tracks?.[0];
             const fmts = [];
-            if (firstTrack?.mp3Key || firstTrack?.streamKey) fmts.push('MP3');
-            if (firstTrack?.flacKey) fmts.push('FLAC');
-            if (firstTrack?.wavKey) fmts.push('WAV');
+            if (firstTrack?.flacKey || firstTrack?.streamKey) fmts.push('FLAC');
+            if (firstTrack?.lyrics?.trim()) fmts.push('LYRICS');
             const isLive = rel.status === 'published';
 
             return `
@@ -985,9 +971,7 @@
           title: '',
           duration: 0,
           streamKey: '',
-          mp3Key: '',
           flacKey: '',
-          wavKey: '',
           lyrics: '',
         };
       }
@@ -1013,11 +997,10 @@
 
         container.innerHTML = state.editorTracks
           .map((t, idx) => {
-            const mp3Label = t.mp3Key || t.streamKey
-              ? `✓ ${(t.mp3Key || t.streamKey).split('/').pop()} • ${formatTime(t.duration)}`
-              : 'Required for streaming & MP3 download';
-            const flacLabel = t.flacKey ? `✓ ${t.flacKey.split('/').pop()}` : 'Optional 24-bit lossless download';
-            const wavLabel = t.wavKey ? `✓ ${t.wavKey.split('/').pop()}` : 'Optional uncompressed download';
+            const flacKey = t.flacKey || t.streamKey || '';
+            const flacLabel = flacKey
+              ? `✓ ${flacKey.split('/').pop()} • ${formatTime(t.duration)}`
+              : 'Required — lossless FLAC for streaming & download';
 
             return `
               <div class="track-card" data-track-idx="${idx}">
@@ -1043,33 +1026,15 @@
 
                 <div class="upload-slot">
                   <div class="upload-slot-info">
-                    <div class="upload-slot-title">Stream / MP3</div>
-                    <div class="upload-slot-status ${t.mp3Key || t.streamKey ? 'ok' : ''}" id="mp3-status-${idx}">${escapeHtml(mp3Label)}</div>
-                  </div>
-                  <label class="btn btn-ghost btn-sm" for="mp3-file-${idx}">Upload MP3</label>
-                  <input type="file" id="mp3-file-${idx}" accept="audio/mpeg,.mp3,.m4a" data-upload-slot="mp3" data-idx="${idx}" />
-                </div>
-
-                <div class="upload-slot">
-                  <div class="upload-slot-info">
-                    <div class="upload-slot-title">FLAC Lossless</div>
-                    <div class="upload-slot-status ${t.flacKey ? 'ok' : ''}" id="flac-status-${idx}">${escapeHtml(flacLabel)}</div>
+                    <div class="upload-slot-title">FLAC Audio (Stream &amp; Download)</div>
+                    <div class="upload-slot-status ${flacKey ? 'ok' : ''}" id="flac-status-${idx}">${escapeHtml(flacLabel)}</div>
                   </div>
                   <label class="btn btn-ghost btn-sm" for="flac-file-${idx}">Upload FLAC</label>
                   <input type="file" id="flac-file-${idx}" accept="audio/flac,.flac" data-upload-slot="flac" data-idx="${idx}" />
                 </div>
 
-                <div class="upload-slot">
-                  <div class="upload-slot-info">
-                    <div class="upload-slot-title">WAV Uncompressed</div>
-                    <div class="upload-slot-status ${t.wavKey ? 'ok' : ''}" id="wav-status-${idx}">${escapeHtml(wavLabel)}</div>
-                  </div>
-                  <label class="btn btn-ghost btn-sm" for="wav-file-${idx}">Upload WAV</label>
-                  <input type="file" id="wav-file-${idx}" accept="audio/wav,.wav" data-upload-slot="wav" data-idx="${idx}" />
-                </div>
-
                 <div class="field" style="margin-bottom:0">
-                  <label>Lyrics (shown in Now Playing Lyrics view)</label>
+                  <label>Lyrics (displayed as release preview &amp; in Now Playing Lyrics view)</label>
                   <textarea class="textarea" data-track-field="lyrics" data-idx="${idx}" placeholder="Paste lyrics here...">${escapeHtml(t.lyrics)}</textarea>
                 </div>
               </div>
@@ -1098,16 +1063,13 @@
         state.editingReleaseId = release ? release.id : null;
         state.editorType = release ? release.type : 'Single';
         state.editorStatus = release ? release.status : 'published';
-        state.editorCoverKey = release ? release.coverKey || '' : '';
         state.editorTracks = release?.tracks?.length
           ? release.tracks.map((t) => ({
               id: t.id,
               title: t.title,
               duration: t.duration || 0,
-              streamKey: t.streamKey || '',
-              mp3Key: t.mp3Key || '',
-              flacKey: t.flacKey || '',
-              wavKey: t.wavKey || '',
+              streamKey: t.flacKey || t.streamKey || '',
+              flacKey: t.flacKey || t.streamKey || '',
               lyrics: t.lyrics || '',
             }))
           : [emptyTrack()];
@@ -1118,10 +1080,6 @@
         $('rel-title-input').value = release ? release.title : '';
         $('rel-genre-input').value = release ? release.genre : 'R&B';
         $('rel-year-input').value = release ? release.year : new Date().getFullYear();
-        $('cover-upload-status').textContent = state.editorCoverKey
-          ? `✓ ${state.editorCoverKey.split('/').pop()}`
-          : 'None uploaded';
-        $('cover-upload-status').classList.toggle('ok', Boolean(state.editorCoverKey));
 
         syncSegButtons();
         renderEditorTracks();
@@ -1233,24 +1191,6 @@
         renderEditorTracks();
       });
 
-      $('cover-file-input').addEventListener('change', async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const statusEl = $('cover-upload-status');
-        statusEl.textContent = 'Uploading cover...';
-        statusEl.classList.remove('ok');
-        try {
-          const uploaded = await uploadFileToR2(file, 'covers');
-          state.editorCoverKey = uploaded.key;
-          statusEl.textContent = `✓ ${file.name}`;
-          statusEl.classList.add('ok');
-          toast('Cover uploaded to R2');
-        } catch (err) {
-          statusEl.textContent = err.message;
-          toast(err.message);
-        }
-      });
-
       $('tracks-container').addEventListener('input', (e) => {
         const field = e.target.dataset.trackField;
         if (!field) return;
@@ -1281,20 +1221,12 @@
         try {
           const [uploaded, detectedDur] = await Promise.all([
             uploadFileToR2(file, 'audio'),
-            slot === 'mp3' || !state.editorTracks[idx].duration ? readAudioDuration(file) : Promise.resolve(0),
+            readAudioDuration(file),
           ]);
 
           const track = state.editorTracks[idx];
-          if (slot === 'mp3') {
-            track.mp3Key = uploaded.key;
-            track.streamKey = uploaded.key;
-          } else if (slot === 'flac') {
-            track.flacKey = uploaded.key;
-            if (!track.streamKey) track.streamKey = uploaded.key;
-          } else if (slot === 'wav') {
-            track.wavKey = uploaded.key;
-            if (!track.streamKey) track.streamKey = uploaded.key;
-          }
+          track.flacKey = uploaded.key;
+          track.streamKey = uploaded.key;
 
           if (detectedDur > 0 && !track.duration) {
             track.duration = detectedDur;
@@ -1307,7 +1239,7 @@
           }
 
           renderEditorTracks();
-          toast(`${slot.toUpperCase()} uploaded to R2`);
+          toast('FLAC uploaded to R2');
         } catch (err) {
           statusEl.textContent = err.message;
           toast(err.message);
@@ -1327,7 +1259,6 @@
             genre: $('rel-genre-input').value.trim() || 'R&B',
             year: Number($('rel-year-input').value || new Date().getFullYear()),
             status: state.editorStatus,
-            coverKey: state.editorCoverKey,
             tracks: state.editorTracks,
           };
 
@@ -1371,7 +1302,6 @@
                 genre: rel.genre,
                 year: rel.year,
                 status: nextStatus,
-                coverKey: rel.coverKey || '',
                 tracks: rel.tracks,
               }),
             });

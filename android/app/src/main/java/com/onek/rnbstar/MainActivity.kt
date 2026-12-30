@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.onek.rnbstar.data.RnBView
 import com.onek.rnbstar.media.RnBStarPlayerController
-import com.onek.rnbstar.ui.components.DownloadFormatModal
 import com.onek.rnbstar.ui.components.MiniPlayerBar
 import com.onek.rnbstar.ui.components.QueueDialog
 import com.onek.rnbstar.ui.components.RnBStarNavDrawer
@@ -61,8 +60,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val hasBackTarget = state.downloadTarget != null ||
-                    state.queueOpen ||
+                val hasBackTarget = state.queueOpen ||
                     state.nowPlayingOpen ||
                     state.drawerOpen ||
                     state.searchOpen ||
@@ -110,7 +108,7 @@ class MainActivity : ComponentActivity() {
                                     onShufflePlay = viewModel::shufflePlay,
                                     onOpenRelease = viewModel::openReleaseDetail,
                                     onOpenDownload = { relId, trackIdx ->
-                                        viewModel.openDownloadModal(relId, trackIdx)
+                                        viewModel.downloadRelease(relId, trackIdx)
                                     },
                                     onToggleSave = viewModel::toggleSaveRelease
                                 )
@@ -129,7 +127,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenRelease = viewModel::openReleaseDetail,
                                     onFilterArtist = viewModel::selectArtistFilter,
                                     onToggleSave = viewModel::toggleSaveRelease,
-                                    onOpenDownload = { relId -> viewModel.openDownloadModal(relId) }
+                                    onOpenDownload = { relId -> viewModel.downloadRelease(relId) }
                                 )
 
                                 RnBView.SAVED -> SavedScreen(
@@ -140,7 +138,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenRelease = viewModel::openReleaseDetail,
                                     onFilterArtist = viewModel::selectArtistFilter,
                                     onToggleSave = viewModel::toggleSaveRelease,
-                                    onOpenDownload = { relId -> viewModel.openDownloadModal(relId) },
+                                    onOpenDownload = { relId -> viewModel.downloadRelease(relId) },
                                     onBackToMusic = { viewModel.navigateTo(RnBView.DISCOVER) }
                                 )
 
@@ -148,7 +146,7 @@ class MainActivity : ComponentActivity() {
                                     state = state,
                                     onClearHistory = viewModel::clearDownloadHistory,
                                     onOpenRelease = viewModel::openReleaseDetail,
-                                    onOpenDownload = { relId -> viewModel.openDownloadModal(relId) },
+                                    onOpenDownload = { relId -> viewModel.downloadRelease(relId) },
                                     onBrowseMusic = { viewModel.navigateTo(RnBView.DISCOVER) }
                                 )
 
@@ -162,7 +160,7 @@ class MainActivity : ComponentActivity() {
                                     onScrub = viewModel::scrubRelease,
                                     onToggleSave = viewModel::toggleSaveRelease,
                                     onOpenDownload = { relId, trackIdx ->
-                                        viewModel.openDownloadModal(relId, trackIdx)
+                                        viewModel.downloadRelease(relId, trackIdx)
                                     },
                                     onBackToMusic = { viewModel.navigateTo(RnBView.DISCOVER) }
                                 )
@@ -199,7 +197,7 @@ class MainActivity : ComponentActivity() {
                             onDismiss = { viewModel.setNowPlayingOpen(false) },
                             onShowQueue = { viewModel.setQueueOpen(true) },
                             onOpenDownload = { relId, trackIdx ->
-                                viewModel.openDownloadModal(relId, trackIdx)
+                                viewModel.downloadRelease(relId, trackIdx)
                             },
                             onTogglePlay = viewModel::togglePlayPause,
                             onNext = viewModel::nextTrack,
@@ -220,25 +218,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onDismiss = { viewModel.setQueueOpen(false) }
-                        )
-                    }
-
-                    // Free Download Format Modal
-                    val dlTarget = state.downloadTarget
-                    val dlRelease = state.getRelease(dlTarget?.releaseId)
-                    if (dlTarget != null && dlRelease != null) {
-                        val activeTrackIdx = dlTarget.trackIndex
-                            ?: if (playback.currentTrack?.releaseId == dlRelease.id) {
-                                playback.currentTrack?.trackIndex ?: 0
-                            } else 0
-                        val dlTrack = dlRelease.tracks.getOrNull(activeTrackIdx)
-                            ?: dlRelease.tracks.firstOrNull()
-                        DownloadFormatModal(
-                            release = dlRelease,
-                            artist = state.getArtist(dlRelease.artistId),
-                            track = dlTrack,
-                            onSelectFormat = viewModel::triggerDownload,
-                            onDismiss = viewModel::closeDownloadModal
                         )
                     }
 

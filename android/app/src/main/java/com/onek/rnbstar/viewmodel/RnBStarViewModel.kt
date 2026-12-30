@@ -26,11 +26,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-data class DownloadTarget(
-    val releaseId: String,
-    val trackIndex: Int? = null
-)
-
 data class RnBStarUiState(
     val activeView: RnBView = RnBView.DISCOVER,
     val previousView: RnBView = RnBView.DISCOVER,
@@ -52,7 +47,6 @@ data class RnBStarUiState(
     val drawerOpen: Boolean = false,
     val nowPlayingOpen: Boolean = false,
     val queueOpen: Boolean = false,
-    val downloadTarget: DownloadTarget? = null,
     val toastMessage: String? = null
 ) {
     val allTracks: List<FlatTrackItem>
@@ -275,36 +269,21 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
         showToast(msg)
     }
 
-    fun openDownloadModal(releaseId: String, trackIndex: Int? = null) {
-        if (_state.value.getRelease(releaseId) == null) return
-        _state.update { it.copy(downloadTarget = DownloadTarget(releaseId, trackIndex)) }
-    }
-
-    fun closeDownloadModal() {
-        _state.update { it.copy(downloadTarget = null) }
-    }
-
-    fun triggerDownload(format: AudioFormat) {
-        val target = _state.value.downloadTarget ?: return
-        val release = _state.value.getRelease(target.releaseId)
-        if (release == null) {
-            closeDownloadModal()
-            return
-        }
+    fun downloadRelease(releaseId: String, trackIndex: Int? = null) {
+        val release = _state.value.getRelease(releaseId) ?: return
         val playback = RnBStarPlayerController.state.value
-        val activeTrackIndex = target.trackIndex
+        val activeTrackIndex = trackIndex
             ?: if (playback.currentTrack?.releaseId == release.id) playback.currentTrack.trackIndex else 0
         val track = release.tracks.getOrNull(activeTrackIndex) ?: release.tracks.firstOrNull()
         val artistName = _state.value.getArtist(release.artistId)?.name.orEmpty()
-        val downloadUrl = RnBStarDomain.resolveDownloadUrl(release, track, format)
+        val downloadUrl = RnBStarDomain.resolveDownloadUrl(release, track, AudioFormat.FLAC)
 
         if (downloadUrl.isBlank()) {
-            closeDownloadModal()
-            showToast("No downloadable audio file attached yet")
+            showToast("No downloadable FLAC file attached yet")
             return
         }
 
-        val titleForFile = if (release.type == "Album" && track != null && target.trackIndex != null) {
+        val titleForFile = if (release.type == "Album" && track != null && trackIndex != null) {
             track.title
         } else {
             release.title
@@ -315,7 +294,7 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
             url = downloadUrl,
             artistName = artistName,
             title = titleForFile,
-            format = format
+            format = AudioFormat.FLAC
         )
 
         result.onSuccess { dmId ->
@@ -325,22 +304,16 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
                 releaseId = release.id,
                 title = titleForFile,
                 artistName = artistName,
-                format = format.label,
+                format = AudioFormat.FLAC.label,
                 downloadedAt = "Today, $stamp",
                 downloadManagerId = dmId,
                 audioUrl = downloadUrl
             )
             val updated = (listOf(entry) + _state.value.downloadHistory).take(50)
             storage.saveDownloadHistory(updated)
-            _state.update {
-                it.copy(
-                    downloadHistory = updated,
-                    downloadTarget = null
-                )
-            }
-            showToast("Downloading $titleForFile (${format.label})")
+            _state.update { it.copy(downloadHistory = updated) }
+            showToast("Downloading $titleForFile (FLAC)")
         }.onFailure { err ->
-            _state.update { it.copy(downloadTarget = null) }
             showToast(err.message ?: "Failed to start download")
         }
     }
@@ -414,10 +387,6 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
     fun handleSystemBack(): Boolean {
         val cur = _state.value
         return when {
-            cur.downloadTarget != null -> {
-                closeDownloadModal()
-                true
-            }
             cur.queueOpen -> {
                 setQueueOpen(false)
                 true

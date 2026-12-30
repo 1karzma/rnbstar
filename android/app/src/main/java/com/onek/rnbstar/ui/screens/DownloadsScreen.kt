@@ -100,7 +100,7 @@ fun DownloadsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Every release on RnBStar is 100% free in FLAC, WAV, or MP3.",
+                        text = "Every release on RnBStar is 100% free in lossless FLAC.",
                         color = RnBStarColors.TextSecondary,
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center

@@ -332,7 +332,7 @@ fun ReleaseDetailScreen(
                     .padding(horizontal = 14.dp)
             ) {
                 Text(
-                    text = "Free Download (FLAC / WAV / MP3)",
+                    text = "Free Download (FLAC)",
                     color = RnBStarColors.AccentInk,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -431,7 +431,7 @@ fun ReleaseDetailScreen(
             }
         } else {
             Text(
-                text = "Lossless FLAC, WAV & 320kbps MP3 • 100% Free",
+                text = "Lossless FLAC • 100% Free",
                 color = RnBStarColors.TextSecondary,
                 fontSize = 12.sp
             )

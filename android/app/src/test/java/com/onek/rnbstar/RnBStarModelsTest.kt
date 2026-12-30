@@ -126,8 +126,8 @@ class RnBStarModelsTest {
         val flat = RnBStarDomain.flattenTracks(catalog.artists, catalog.releases)
         assertEquals(3, flat.size)
         assertEquals("FLAC", flat[0].formatLabel)
-        assertEquals("WAV", flat[1].formatLabel)
-        assertEquals("MP3", flat[2].formatLabel)
+        assertEquals("FLAC", flat[1].formatLabel)
+        assertEquals("FLAC", flat[2].formatLabel)
 
         val onlySingles = RnBStarDomain.filterTracks(flat, TypeFilter.SINGLE, null, "")
         assertEquals(1, onlySingles.size)
@@ -164,17 +164,17 @@ class RnBStarModelsTest {
         val catalog = RnBStarJsonCodec.decodeCatalog(sampleCatalogJson)
         val single = catalog.releases[0]
         val track = single.tracks[0]
+        val albumTrack = catalog.releases[1].tracks[0]
 
         assertTrue(RnBStarDomain.hasExactFormat(single, track, AudioFormat.FLAC))
-        assertFalse(RnBStarDomain.hasExactFormat(single, track, AudioFormat.WAV))
+        assertFalse(RnBStarDomain.hasExactFormat(catalog.releases[1], albumTrack, AudioFormat.FLAC))
         assertEquals(
             "https://example.com/mv.flac?download=1",
             RnBStarDomain.resolveDownloadUrl(single, track, AudioFormat.FLAC)
         )
-        // WAV falls back cleanly to stream audioUrl when exact WAV key is absent
         assertEquals(
-            "https://example.com/mv.mp3",
-            RnBStarDomain.resolveDownloadUrl(single, track, AudioFormat.WAV)
+            "https://example.com/intro.wav",
+            RnBStarDomain.resolveDownloadUrl(catalog.releases[1], albumTrack, AudioFormat.FLAC)
         )
         assertEquals(
             "1KARZMA - Midnight_Velvet.flac",

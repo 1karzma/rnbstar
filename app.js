@@ -50,7 +50,6 @@
     savedIds: Array.isArray(persisted?.savedIds) ? persisted.savedIds : [],
     downloadHistory: Array.isArray(persisted?.downloadHistory) ? persisted.downloadHistory : [],
     user: persisted?.user || null, // Starts unauthenticated per 1K Theme
-    pendingDownloadReleaseId: null,
     showNowPlaying: false,
     showQueueModal: false,
   };
@@ -82,17 +81,7 @@
     return RELEASES.filter((r) => r.artistId === artistId).length;
   }
 
-  function inferTrackFormat(rel, track) {
-    if (track?.format) return String(track.format).toUpperCase();
-    if (rel?.format) return String(rel.format).toUpperCase();
-    if (rel?.downloads?.flac) return 'FLAC';
-    if (rel?.downloads?.wav) return 'WAV';
-    if (rel?.downloads?.mp3) return 'MP3';
-    const url = String(track?.audioUrl || '').toLowerCase();
-    if (url.endsWith('.flac')) return 'FLAC';
-    if (url.endsWith('.wav')) return 'WAV';
-    if (url.endsWith('.mp3')) return 'MP3';
-    if (url.endsWith('.m4a')) return 'M4A';
+  function inferTrackFormat() {
     return 'FLAC';
   }
 
@@ -147,11 +136,6 @@
   }
 
   function renderCoverMarkup(release, className = 'release-cover-art', opts = {}) {
-    const coverUrl = getReleaseCoverUrl(release);
-    if (coverUrl) {
-      return `<img class="${className}" src="${escapeHtml(coverUrl)}" alt="${escapeHtml(release.title)} cover art" style="object-fit:cover" />`;
-    }
-
     const lyricLines = getReleaseLyrics(release, opts.track || null);
     if (lyricLines.length) {
       if (opts.compact) {
@@ -1144,7 +1128,7 @@
           : `
             <div class="empty-state">
               <h3 class="empty-state-title">No downloads yet</h3>
-              <p class="empty-state-desc">Every release on RnBStar is 100% free in FLAC, WAV, or MP3.</p>
+              <p class="empty-state-desc">Every release on RnBStar is 100% free in lossless FLAC.</p>
               <button type="button" class="btn-primary" data-go-view="discover">Browse Music</button>
             </div>
           `
@@ -1222,7 +1206,7 @@
             .join('')}
         </section>
       `
-      : `<p class="single-footer-note">Lossless FLAC, WAV &amp; 320kbps MP3 &bull; 100% Free</p>`;
+      : `<p class="single-footer-note">Lossless FLAC &bull; 100% Free</p>`;
 
     return `
       <div class="detail-back-bar">
@@ -1270,7 +1254,7 @@
 
       <div class="detail-actions-row">
         <button type="button" class="btn-primary-full" data-open-download="${escapeHtml(rel.id)}">
-          <span>Free Download (FLAC / WAV / MP3)</span>
+          <span>Free Download (FLAC)</span>
           ${ICONS.download}
         </button>
         <button
@@ -1385,53 +1369,30 @@
     renderCurrentView();
   }
 
-  function openDownloadModal(releaseId) {
+  function triggerFlacDownload(releaseId) {
     const rel = getRelease(releaseId);
     if (!rel) return;
     const artist = getArtist(rel.artistId);
-    state.pendingDownloadReleaseId = releaseId;
-
-    document.getElementById('download-modal-subtitle').textContent = `${rel.type} • 100% Free — choose your audio format`;
-    document.getElementById('download-release-preview').innerHTML = `
-      <div class="mini-thumb">${renderCoverMarkup(rel, 'release-cover-art', { compact: true })}</div>
-      <div class="mini-meta">
-        <div class="mini-title">${escapeHtml(rel.title)}</div>
-        <div class="mini-artist">${escapeHtml(artist ? artist.name : '')}</div>
-      </div>
-    `;
-    document.getElementById('download-modal-backdrop').hidden = false;
-  }
-
-  function closeDownloadModal() {
-    document.getElementById('download-modal-backdrop').hidden = true;
-    state.pendingDownloadReleaseId = null;
-  }
-
-  function triggerDownload(format) {
-    const rel = getRelease(state.pendingDownloadReleaseId);
-    if (!rel) {
-      closeDownloadModal();
-      return;
-    }
-    const artist = getArtist(rel.artistId);
     const activeTrack =
       player.releaseId === rel.id ? rel.tracks?.[player.trackIndex] || rel.tracks?.[0] : rel.tracks?.[0];
-    const fmtKey = format.toLowerCase();
     const downloadUrl =
-      activeTrack?.downloads?.[fmtKey] ||
-      rel.downloads?.[fmtKey] ||
+      activeTrack?.downloads?.flac ||
+      rel.downloads?.flac ||
       activeTrack?.audioUrl ||
       rel.tracks?.[0]?.audioUrl ||
       null;
 
-    if (downloadUrl) {
-      const a = document.createElement('a');
-      a.href = downloadUrl;
-      a.download = `${artist ? `${artist.name} - ` : ''}${rel.title}.${format.toLowerCase()}`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+    if (!downloadUrl) {
+      showToast('No downloadable FLAC file attached yet');
+      return;
     }
+
+    const a = document.createElement('a');
+    a.href = downloadUrl;
+    a.download = `${artist ? `${artist.name} - ` : ''}${rel.title}.flac`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
 
     const now = new Date();
     const stamp = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -1440,7 +1401,7 @@
       releaseId: rel.id,
       title: rel.title,
       artistName: artist ? artist.name : '',
-      format,
+      format: 'FLAC',
       downloadedAt: `Today, ${stamp}`,
     });
     if (state.downloadHistory.length > 50) {
@@ -1448,8 +1409,7 @@
     }
     persistState();
     updateDrawerCounts();
-    closeDownloadModal();
-    showToast(`Downloading ${rel.title} (${format}) — logged in Download History`);
+    showToast(`Downloading ${rel.title} (FLAC)`);
     if (state.view === 'downloads') {
       renderCurrentView();
     }
@@ -1532,7 +1492,7 @@
     });
     document.getElementById('np-download-btn').addEventListener('click', () => {
       if (player.releaseId) {
-        openDownloadModal(player.releaseId);
+        triggerFlacDownload(player.releaseId);
       }
     });
     document.getElementById('np-play-btn').addEventListener('click', togglePlayPause);
@@ -1573,15 +1533,6 @@
       if (!row) return;
       playTrack(row.dataset.queuePlay, Number(row.dataset.queueIndex), player.queue);
       closeQueue();
-    });
-
-    // Download Modal events
-    document.getElementById('download-modal-close').addEventListener('click', closeDownloadModal);
-    document.getElementById('download-modal-backdrop').addEventListener('click', (e) => {
-      if (e.target.id === 'download-modal-backdrop') closeDownloadModal();
-    });
-    document.querySelectorAll('.format-option').forEach((btn) => {
-      btn.addEventListener('click', () => triggerDownload(btn.dataset.format));
     });
 
     // Auth Modal events
@@ -1734,7 +1685,7 @@
       const dlBtn = e.target.closest('[data-open-download]');
       if (dlBtn) {
         e.stopPropagation();
-        openDownloadModal(dlBtn.dataset.openDownload);
+        triggerFlacDownload(dlBtn.dataset.openDownload);
         return;
       }
 
@@ -1822,12 +1773,10 @@
           updateNowPlayingOverlay();
         } else {
           const drawerOpen = document.getElementById('nav-drawer').classList.contains('open');
-          const dlOpen = !document.getElementById('download-modal-backdrop').hidden;
           const authOpen = !document.getElementById('auth-modal-backdrop').hidden;
           closeDrawer();
-          closeDownloadModal();
           closeAuthModal();
-          if (!drawerOpen && !dlOpen && !authOpen && state.searchOpen) {
+          if (!drawerOpen && !authOpen && state.searchOpen) {
             state.searchOpen = false;
             state.globalSearch = '';
             renderCurrentView();

@@ -342,12 +342,7 @@ fun AsyncArtworkBox(
     compact: Boolean = false,
     detail: Boolean = false
 ) {
-    var bitmap by remember(coverUrl) { mutableStateOf<Bitmap?>(null) }
-
-    LaunchedEffect(coverUrl) {
-        bitmap = if (coverUrl.isNotBlank()) RnBStarImageLoader.load(coverUrl) else null
-    }
-
+    // Lyrics-only display: cover art is intentionally disabled on RnBStar
     Box(
         modifier = modifier
             .background(
@@ -360,16 +355,7 @@ fun AsyncArtworkBox(
                 )
             )
     ) {
-        val loaded = bitmap
         when {
-            loaded != null -> {
-                Image(
-                    bitmap = loaded.asImageBitmap(),
-                    contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
             lyricsLines.isNotEmpty() && compact -> {
                 Column(
                     verticalArrangement = Arrangement.Center,
@@ -766,7 +752,7 @@ fun RnBStarNavDrawer(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "RnBStar v1.0.0 • 100% Free R&B",
+                text = "RnBStar v1.0.1 • 100% Free Lossless FLAC",
                 color = RnBStarColors.TextMuted,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -934,165 +920,6 @@ fun MiniPlayerBar(
                 contentDescription = "Next track",
                 onClick = onNext
             )
-        }
-    }
-}
-
-@Composable
-fun DownloadFormatModal(
-    release: RnBRelease,
-    artist: RnBArtist?,
-    track: RnBTrack?,
-    onSelectFormat: (AudioFormat) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val lyricsLines = remember(release, track) { RnBStarDomain.extractCleanLyricsLines(release, track) }
-    val displayTitle = track?.title?.takeIf { release.type == "Album" } ?: release.title
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(RnBStarColors.OverlayScrim)
-            .clickable(onClick = onDismiss)
-            .padding(20.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(RnBStarColors.Surface)
-                .border(1.dp, RnBStarColors.Border, RoundedCornerShape(16.dp))
-                .clickable(enabled = false) {}
-                .padding(18.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.Top,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Free Download",
-                        color = RnBStarColors.TextPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "${release.type} • 100% free — choose your audio format",
-                        color = RnBStarColors.TextSecondary,
-                        fontSize = 12.sp
-                    )
-                }
-                TactileIconButton(
-                    icon = Icons.Rounded.Close,
-                    contentDescription = "Close download modal",
-                    onClick = onDismiss
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(RnBStarColors.Bg)
-                    .border(1.dp, RnBStarColors.Border, RoundedCornerShape(10.dp))
-                    .padding(10.dp)
-            ) {
-                AsyncArtworkBox(
-                    coverUrl = release.coverUrl,
-                    lyricsLines = lyricsLines,
-                    contentDescription = displayTitle,
-                    compact = true,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = displayTitle,
-                        color = RnBStarColors.TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (artist != null) {
-                        Text(
-                            text = artist.name,
-                            color = RnBStarColors.TextSecondary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AudioFormat.entries.forEach { fmt ->
-                    val isExact = RnBStarDomain.hasExactFormat(release, track, fmt)
-                    val resolvedUrl = RnBStarDomain.resolveDownloadUrl(release, track, fmt)
-                    val enabled = resolvedUrl.isNotBlank()
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(RnBStarColors.Surface2)
-                            .border(1.dp, RnBStarColors.Border, RoundedCornerShape(10.dp))
-                            .clickable(enabled = enabled) { onSelectFormat(fmt) }
-                            .padding(horizontal = 12.dp, vertical = 11.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(RnBStarColors.TabActiveFill)
-                                .border(1.dp, RnBStarColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = fmt.label,
-                                color = RnBStarColors.Accent,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = fmt.title,
-                                color = if (enabled) RnBStarColors.TextPrimary else RnBStarColors.TextMuted,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = fmt.desc,
-                                color = RnBStarColors.TextSecondary,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = when {
-                                !enabled -> "Unavailable"
-                                isExact -> "Download ↓"
-                                else -> "Stream File ↓"
-                            },
-                            color = if (enabled) RnBStarColors.Accent else RnBStarColors.TextMuted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
         }
     }
 }

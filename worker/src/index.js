@@ -13,24 +13,13 @@
  *   POST   /api/admin/releases      -> Create a Single or Album with tracks
  *   PUT    /api/admin/releases/:id  -> Update release metadata, status, and tracks
  *   DELETE /api/admin/releases/:id  -> Delete release + clean up R2 objects
- *   POST   /api/admin/upload        -> Upload audio (mp3/flac/wav) or image to R2
+ *   POST   /api/admin/upload        -> Upload lossless FLAC audio to R2
  */
 
-const ALLOWED_EXTENSIONS = new Set([
-  'mp3', 'flac', 'wav', 'm4a', 'ogg',
-  'jpg', 'jpeg', 'png', 'webp',
-]);
+const ALLOWED_EXTENSIONS = new Set(['flac']);
 
 const CONTENT_TYPES = {
-  mp3: 'audio/mpeg',
   flac: 'audio/flac',
-  wav: 'audio/wav',
-  m4a: 'audio/mp4',
-  ogg: 'audio/ogg',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  png: 'image/png',
-  webp: 'image/webp',
 };
 
 function corsHeaders(env) {
@@ -110,22 +99,18 @@ async function fetchCatalogData(env, origin, includeDrafts = false) {
   const tracksByRelease = new Map();
   for (const row of tracksRes.results || []) {
     const list = tracksByRelease.get(row.release_id) || [];
-    const streamKey = row.stream_key || row.mp3_key || row.flac_key || row.wav_key || '';
+    const flacKey = row.flac_key || row.stream_key || '';
     list.push({
       id: row.id,
       trackNumber: row.track_number,
       title: row.title,
       duration: Number(row.duration || 0),
-      format: row.format || (row.flac_key ? 'FLAC' : row.wav_key ? 'WAV' : 'MP3'),
-      streamKey: row.stream_key || '',
-      mp3Key: row.mp3_key || '',
-      flacKey: row.flac_key || '',
-      wavKey: row.wav_key || '',
-      audioUrl: buildMediaUrl(origin, streamKey, false),
+      format: 'FLAC',
+      streamKey: flacKey,
+      flacKey,
+      audioUrl: buildMediaUrl(origin, flacKey, false),
       downloads: {
-        flac: buildMediaUrl(origin, row.flac_key, true),
-        wav: buildMediaUrl(origin, row.wav_key, true),
-        mp3: buildMediaUrl(origin, row.mp3_key || row.stream_key, true),
+        flac: buildMediaUrl(origin, flacKey, true),
       },
       lyrics: row.lyrics || '',
     });
@@ -153,15 +138,13 @@ async function fetchCatalogData(env, origin, includeDrafts = false) {
       type: r.type || 'Single',
       genre: r.genre || 'R&B',
       year: Number(r.year || new Date().getFullYear()),
-      coverKey: r.cover_key || '',
-      coverUrl: r.cover_key ? buildMediaUrl(origin, r.cover_key, false) : r.cover_url || '',
+      coverKey: '',
+      coverUrl: '',
       status: r.status || 'draft',
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       downloads: {
         flac: first?.downloads?.flac || '',
-        wav: first?.downloads?.wav || '',
-        mp3: first?.downloads?.mp3 || '',
       },
       tracks,
     };
@@ -251,7 +234,7 @@ async function handleUpload(request, env, origin) {
   const ext = originalName.split('.').pop()?.toLowerCase() || '';
   if (!ALLOWED_EXTENSIONS.has(ext)) {
     return errorResponse(
-      `Unsupported file type ".${ext}". Allowed: mp3, flac, wav, m4a, ogg, jpg, png, webp.`,
+      `Unsupported file type ".${ext}". Only .flac files are allowed.`,
       400,
       env
     );
@@ -370,8 +353,8 @@ async function upsertRelease(request, env, origin, existingId = null) {
   const genre = String(body.genre || 'R&B').trim() || 'R&B';
   const year = Number(body.year || new Date().getFullYear());
   const status = body.status === 'published' ? 'published' : 'draft';
-  const coverKey = String(body.coverKey || '').trim();
-  const coverUrl = String(body.coverUrl || '').trim();
+  const coverKey = '';
+  const coverUrl = '';
   const tracks = Array.isArray(body.tracks) ? body.tracks : [];
 
   if (!title) return errorResponse('Release title is required', 400, env);
@@ -404,13 +387,11 @@ async function upsertRelease(request, env, origin, existingId = null) {
     const trackId = String(t.id || '').trim() || `${releaseId}-t${idx + 1}`;
     const trackTitle = String(t.title || title).trim();
     const duration = Math.max(0, Math.round(Number(t.duration || 0)));
-    const streamKey = String(t.streamKey || t.mp3Key || '').trim();
-    const mp3Key = String(t.mp3Key || streamKey).trim();
-    const flacKey = String(t.flacKey || '').trim();
-    const wavKey = String(t.wavKey || '').trim();
-    const format =
-      String(t.format || '').trim().toUpperCase() ||
-      (flacKey ? 'FLAC' : wavKey ? 'WAV' : 'MP3');
+    const flacKey = String(t.flacKey || t.streamKey || '').trim();
+    const streamKey = flacKey;
+    const mp3Key = '';
+    const wavKey = '';
+    const format = 'FLAC';
     const lyrics = String(t.lyrics || '');
 
     return env.DB.prepare(

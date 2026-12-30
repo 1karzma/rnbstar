@@ -36,21 +36,7 @@ enum class AudioFormat(
         ext = "flac",
         mimeType = "audio/flac",
         title = "FLAC Lossless",
-        desc = "24-bit / 48kHz studio master • Archival quality"
-    ),
-    WAV(
-        label = "WAV",
-        ext = "wav",
-        mimeType = "audio/wav",
-        title = "WAV Uncompressed",
-        desc = "16-bit / 44.1kHz PCM • Ready for DJs & DAWs"
-    ),
-    MP3(
-        label = "MP3",
-        ext = "mp3",
-        mimeType = "audio/mpeg",
-        title = "MP3 320 kbps",
-        desc = "Universal mobile playback • Compact file size"
+        desc = "Studio master lossless audio"
     )
 }
 
@@ -66,14 +52,10 @@ data class RnBArtist(
 )
 
 data class TrackDownloads(
-    val flac: String = "",
-    val wav: String = "",
-    val mp3: String = ""
+    val flac: String = ""
 ) {
-    fun urlFor(format: AudioFormat): String = when (format) {
+    fun urlFor(format: AudioFormat = AudioFormat.FLAC): String = when (format) {
         AudioFormat.FLAC -> flac
-        AudioFormat.WAV -> wav
-        AudioFormat.MP3 -> mp3
     }
 }
 
@@ -146,9 +128,7 @@ object RnBStarJsonCodec {
     private fun decodeDownloads(obj: JSONObject?): TrackDownloads {
         if (obj == null) return TrackDownloads()
         return TrackDownloads(
-            flac = optCleanString(obj, "flac"),
-            wav = optCleanString(obj, "wav"),
-            mp3 = optCleanString(obj, "mp3")
+            flac = optCleanString(obj, "flac")
         )
     }
 
@@ -294,27 +274,7 @@ object RnBStarDomain {
             .filter { it.isNotEmpty() }
     }
 
-    fun inferTrackFormat(release: RnBRelease?, track: RnBTrack?): String {
-        val direct = track?.format?.trim().orEmpty()
-        if (direct.isNotEmpty()) return direct.uppercase()
-        if (track?.downloads?.flac?.isNotBlank() == true || release?.downloads?.flac?.isNotBlank() == true) {
-            return "FLAC"
-        }
-        if (track?.downloads?.wav?.isNotBlank() == true || release?.downloads?.wav?.isNotBlank() == true) {
-            return "WAV"
-        }
-        if (track?.downloads?.mp3?.isNotBlank() == true || release?.downloads?.mp3?.isNotBlank() == true) {
-            return "MP3"
-        }
-        val url = track?.audioUrl?.lowercase().orEmpty()
-        return when {
-            url.endsWith(".flac") -> "FLAC"
-            url.endsWith(".wav") -> "WAV"
-            url.endsWith(".mp3") -> "MP3"
-            url.endsWith(".m4a") -> "M4A"
-            else -> "FLAC"
-        }
-    }
+    fun inferTrackFormat(release: RnBRelease?, track: RnBTrack?): String = "FLAC"
 
     fun flattenTracks(artists: List<RnBArtist>, releases: List<RnBRelease>): List<FlatTrackItem> {
         val artistMap = artists.associateBy { it.id }
@@ -437,13 +397,21 @@ object RnBStarDomain {
         }
     }
 
-    fun hasExactFormat(release: RnBRelease, track: RnBTrack?, format: AudioFormat): Boolean {
+    fun hasExactFormat(
+        release: RnBRelease,
+        track: RnBTrack?,
+        format: AudioFormat = AudioFormat.FLAC
+    ): Boolean {
         val activeTrack = track ?: release.tracks.firstOrNull()
         return activeTrack?.downloads?.urlFor(format)?.isNotBlank() == true ||
             release.downloads.urlFor(format).isNotBlank()
     }
 
-    fun resolveDownloadUrl(release: RnBRelease, track: RnBTrack?, format: AudioFormat): String {
+    fun resolveDownloadUrl(
+        release: RnBRelease,
+        track: RnBTrack?,
+        format: AudioFormat = AudioFormat.FLAC
+    ): String {
         val activeTrack = track ?: release.tracks.firstOrNull()
         return activeTrack?.downloads?.urlFor(format)?.takeIf { it.isNotBlank() }
             ?: release.downloads.urlFor(format).takeIf { it.isNotBlank() }
