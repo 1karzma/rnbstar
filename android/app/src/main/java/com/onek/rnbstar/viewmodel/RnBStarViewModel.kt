@@ -1,11 +1,15 @@
 package com.onek.rnbstar.viewmodel
 
 import android.app.Application
+import android.app.DownloadManager
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.onek.rnbstar.data.AudioFormat
 import com.onek.rnbstar.data.DownloadHistoryEntry
 import com.onek.rnbstar.data.FlatTrackItem
+import com.onek.rnbstar.data.LocalAudioRepository
+import com.onek.rnbstar.data.MusicSourceFilter
 import com.onek.rnbstar.data.RnBArtist
 import com.onek.rnbstar.data.RnBRelease
 import com.onek.rnbstar.data.RnBStarApiClient
@@ -13,7 +17,7 @@ import com.onek.rnbstar.data.RnBStarDomain
 import com.onek.rnbstar.data.RnBStarDownloadHelper
 import com.onek.rnbstar.data.RnBStarStorage
 import com.onek.rnbstar.data.RnBView
-import com.onek.rnbstar.data.TypeFilter
+import com.onek.rnbstar.data.TrackSource
 import com.onek.rnbstar.media.RnBStarPlayerController
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -32,37 +36,31 @@ data class RnBStarUiState(
     val selectedReleaseId: String? = null,
     val artists: List<RnBArtist> = emptyList(),
     val releases: List<RnBRelease> = emptyList(),
+    val localTracks: List<FlatTrackItem> = emptyList(),
+    val hasAudioPermission: Boolean = false,
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
     val catalogError: String? = null,
-    val homeFilter: TypeFilter = TypeFilter.ALL,
-    val catalogFilter: TypeFilter = TypeFilter.ALL,
-    val savedFilter: TypeFilter = TypeFilter.ALL,
-    val selectedArtistFilter: String? = null,
+    val musicFilter: MusicSourceFilter = MusicSourceFilter.ALL,
     val searchOpen: Boolean = false,
     val globalSearch: String = "",
-    val artistSearch: String = "",
-    val savedIds: List<String> = emptyList(),
     val downloadHistory: List<DownloadHistoryEntry> = emptyList(),
     val drawerOpen: Boolean = false,
     val nowPlayingOpen: Boolean = false,
     val queueOpen: Boolean = false,
     val toastMessage: String? = null
 ) {
-    val allTracks: List<FlatTrackItem>
+    val onlineTracks: List<FlatTrackItem>
         get() = RnBStarDomain.flattenTracks(artists, releases)
+
+    val allTracks: List<FlatTrackItem>
+        get() = onlineTracks + localTracks
 
     fun getArtist(id: String?): RnBArtist? =
         if (id.isNullOrBlank()) null else artists.firstOrNull { it.id == id }
 
     fun getRelease(id: String?): RnBRelease? =
         if (id.isNullOrBlank()) null else releases.firstOrNull { it.id == id }
-
-    fun getArtistReleaseCount(artistId: String): Int =
-        releases.count { it.artistId == artistId }
-
-    fun getSavedValidCount(): Int =
-        savedIds.count { id -> releases.any { it.id == id } }
 }
 
 class RnBStarViewModel(application: Application) : AndroidViewModel(application) {
@@ -75,20 +73,40 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         val cached = storage.loadCachedCatalog()
-        val savedIds = storage.loadSavedIds()
         val downloads = storage.loadDownloadHistory()
+        val hasPerm = LocalAudioRepository.hasAudioPermission(appContext)
 
         _state.update {
             it.copy(
                 artists = cached?.artists.orEmpty(),
                 releases = cached?.releases.orEmpty(),
-                savedIds = savedIds,
                 downloadHistory = downloads,
+                hasAudioPermission = hasPerm,
                 isLoading = cached == null
             )
         }
 
+        refreshLocalMusic()
         refreshCatalog(silent = cached != null)
+    }
+
+    fun onAudioPermissionResult(granted: Boolean) {
+        val hasPerm = granted || LocalAudioRepository.hasAudioPermission(appContext)
+        _state.update { it.copy(hasAudioPermission = hasPerm) }
+        refreshLocalMusic()
+    }
+
+    fun refreshLocalMusic() {
+        viewModelScope.launch {
+            val hasPerm = LocalAudioRepository.hasAudioPermission(appContext)
+            val local = LocalAudioRepository.loadLocalAudioTracks(appContext)
+            _state.update {
+                it.copy(
+                    hasAudioPermission = hasPerm,
+                    localTracks = local
+                )
+            }
+        }
     }
 
     fun refreshCatalog(silent: Boolean = false) {
@@ -128,6 +146,10 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
     fun manualRefreshCatalog() {
         viewModelScope.launch {
             _state.update { it.copy(isRefreshing = true, catalogError = null) }
+            val local = LocalAudioRepository.loadLocalAudioTracks(appContext)
+            val hasPerm = LocalAudioRepository.hasAudioPermission(appContext)
+            _state.update { it.copy(localTracks = local, hasAudioPermission = hasPerm) }
+
             RnBStarApiClient.fetchCatalog()
                 .onSuccess { (catalog, rawJson) ->
                     storage.saveCachedCatalog(rawJson)
@@ -140,7 +162,7 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
                             catalogError = null
                         )
                     }
-                    showToast("Catalog updated")
+                    showToast("Library refreshed")
                 }
                 .onFailure { err ->
                     _state.update {
@@ -150,7 +172,7 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
                             catalogError = err.message ?: "Unable to reach RnBStar catalog"
                         )
                     }
-                    showToast("Couldn't refresh catalog")
+                    showToast("Local music refreshed; couldn't reach RnBStar API")
                 }
         }
     }
@@ -171,7 +193,6 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
             it.copy(
                 activeView = RnBView.DISCOVER,
                 selectedReleaseId = null,
-                selectedArtistFilter = null,
                 drawerOpen = false,
                 searchOpen = if (it.globalSearch.isBlank()) false else it.searchOpen
             )
@@ -179,6 +200,7 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openReleaseDetail(releaseId: String) {
+        if (releaseId.isBlank() || _state.value.getRelease(releaseId) == null) return
         _state.update {
             it.copy(
                 previousView = if (it.activeView != RnBView.DETAIL) it.activeView else it.previousView,
@@ -198,42 +220,18 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun selectArtistFilter(artistId: String) {
-        _state.update {
-            it.copy(
-                selectedArtistFilter = artistId,
-                activeView = RnBView.DISCOVER,
-                selectedReleaseId = null,
-                drawerOpen = false
-            )
-        }
-    }
-
-    fun clearArtistFilter() {
-        _state.update { it.copy(selectedArtistFilter = null) }
-    }
-
     fun resetDiscoverFilters() {
         _state.update {
             it.copy(
-                homeFilter = TypeFilter.ALL,
-                selectedArtistFilter = null,
+                musicFilter = MusicSourceFilter.ALL,
                 globalSearch = "",
                 searchOpen = false
             )
         }
     }
 
-    fun setHomeFilter(filter: TypeFilter) {
-        _state.update { it.copy(homeFilter = filter) }
-    }
-
-    fun setCatalogFilter(filter: TypeFilter) {
-        _state.update { it.copy(catalogFilter = filter) }
-    }
-
-    fun setSavedFilter(filter: TypeFilter) {
-        _state.update { it.copy(savedFilter = filter) }
+    fun setMusicFilter(filter: MusicSourceFilter) {
+        _state.update { it.copy(musicFilter = filter) }
     }
 
     fun toggleSearch() {
@@ -248,25 +246,6 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
 
     fun setGlobalSearch(query: String) {
         _state.update { it.copy(globalSearch = query) }
-    }
-
-    fun setArtistSearch(query: String) {
-        _state.update { it.copy(artistSearch = query) }
-    }
-
-    fun toggleSaveRelease(releaseId: String) {
-        val release = _state.value.getRelease(releaseId) ?: return
-        val current = _state.value.savedIds.toMutableList()
-        val msg = if (current.contains(releaseId)) {
-            current.remove(releaseId)
-            "Removed \"${release.title}\" from Saved Releases"
-        } else {
-            current.add(0, releaseId)
-            "Saved \"${release.title}\""
-        }
-        storage.saveSavedIds(current)
-        _state.update { it.copy(savedIds = current) }
-        showToast(msg)
     }
 
     fun downloadRelease(releaseId: String, trackIndex: Int? = null) {
@@ -318,10 +297,66 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun playDownloadedEntry(entry: DownloadHistoryEntry) {
+        // Prefer offline downloaded URI from DownloadManager when available
+        if (entry.downloadManagerId > 0L) {
+            val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+            val localUri = runCatching { dm?.getUriForDownloadedFile(entry.downloadManagerId) }.getOrNull()
+            if (localUri != null) {
+                val track = FlatTrackItem(
+                    key = "dl_${entry.id}",
+                    releaseId = entry.releaseId,
+                    trackIndex = 0,
+                    title = entry.title,
+                    artistId = "",
+                    artistName = entry.artistName.ifBlank { "RnBStar" },
+                    type = "Local",
+                    genre = "",
+                    durationSec = 0,
+                    formatLabel = entry.format.ifBlank { "FLAC" },
+                    audioUrl = localUri.toString(),
+                    coverUrl = "",
+                    lyricsLines = emptyList(),
+                    source = TrackSource.LOCAL
+                )
+                RnBStarPlayerController.playTrack(appContext, track, listOf(track))
+                return
+            }
+        }
+
+        if (entry.releaseId.isNotBlank() && _state.value.getRelease(entry.releaseId) != null) {
+            playRelease(entry.releaseId, 0)
+            return
+        }
+
+        if (entry.audioUrl.isNotBlank()) {
+            val track = FlatTrackItem(
+                key = "dl_url_${entry.id}",
+                releaseId = entry.releaseId,
+                trackIndex = 0,
+                title = entry.title,
+                artistId = "",
+                artistName = entry.artistName.ifBlank { "RnBStar" },
+                type = "Single",
+                genre = "",
+                durationSec = 0,
+                formatLabel = entry.format.ifBlank { "FLAC" },
+                audioUrl = entry.audioUrl,
+                coverUrl = "",
+                lyricsLines = emptyList(),
+                source = TrackSource.ONLINE
+            )
+            RnBStarPlayerController.playTrack(appContext, track, listOf(track))
+            return
+        }
+
+        showToast("Downloaded file is no longer available")
+    }
+
     fun clearDownloadHistory() {
         storage.saveDownloadHistory(emptyList())
         _state.update { it.copy(downloadHistory = emptyList()) }
-        showToast("Download history cleared")
+        showToast("Downloads cleared")
     }
 
     fun playFlatTrack(track: FlatTrackItem, queue: List<FlatTrackItem>) {
@@ -332,15 +367,15 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun playRelease(releaseId: String, trackIndex: Int = 0) {
-        val all = _state.value.allTracks
-        val releaseTracks = all.filter { it.releaseId == releaseId }
+        val online = _state.value.onlineTracks
+        val releaseTracks = online.filter { it.releaseId == releaseId }
         val target = releaseTracks.firstOrNull { it.trackIndex == trackIndex }
             ?: releaseTracks.firstOrNull()
         if (target == null) {
             showToast("No playable tracks in this release")
             return
         }
-        val started = RnBStarPlayerController.playTrack(appContext, target, all)
+        val started = RnBStarPlayerController.playTrack(appContext, target, online)
         if (!started) {
             showToast("Audio stream not yet available for this track")
         }

@@ -1,8 +1,6 @@
 package com.onek.rnbstar.ui.components
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,21 +20,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -47,11 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,22 +49,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.onek.rnbstar.data.AudioFormat
-import com.onek.rnbstar.data.RnBArtist
-import com.onek.rnbstar.data.RnBRelease
 import com.onek.rnbstar.data.RnBStarDomain
-import com.onek.rnbstar.data.RnBStarImageLoader
-import com.onek.rnbstar.data.RnBTrack
 import com.onek.rnbstar.data.RnBView
 import com.onek.rnbstar.media.RnBPlaybackState
 import com.onek.rnbstar.ui.theme.RnBStarColors
@@ -125,7 +105,7 @@ fun RnBStarTopBar(
 
             TactileIconButton(
                 icon = Icons.Rounded.Refresh,
-                contentDescription = "Refresh catalog",
+                contentDescription = "Refresh music",
                 active = isRefreshing,
                 onClick = onRefreshClick
             )
@@ -336,9 +316,7 @@ fun RnBStarBrandMark(modifier: Modifier = Modifier) {
 
 @Composable
 fun AsyncArtworkBox(
-    coverUrl: String,
     lyricsLines: List<String>,
-    contentDescription: String,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     detail: Boolean = false
@@ -449,190 +427,8 @@ fun AsyncArtworkBox(
 }
 
 @Composable
-fun ArtistAvatarBox(
-    artist: RnBArtist,
-    size: Dp = 52.dp,
-    modifier: Modifier = Modifier
-) {
-    var bitmap by remember(artist.avatarUrl) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(artist.avatarUrl) {
-        bitmap = if (artist.avatarUrl.isNotBlank()) RnBStarImageLoader.load(artist.avatarUrl) else null
-    }
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    listOf(RnBStarColors.Surface2, RnBStarColors.Surface)
-                )
-            )
-            .border(1.dp, RnBStarColors.BorderStrong, CircleShape)
-    ) {
-        val loaded = bitmap
-        if (loaded != null) {
-            Image(
-                bitmap = loaded.asImageBitmap(),
-                contentDescription = artist.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Text(
-                text = artist.initials.ifBlank { RnBStarDomain.inferInitials(artist.name) }.take(2).uppercase(),
-                color = RnBStarColors.TextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-}
-
-@Composable
-fun ReleaseCard(
-    release: RnBRelease,
-    artist: RnBArtist?,
-    isSaved: Boolean,
-    onOpenRelease: () -> Unit,
-    onFilterArtist: (String) -> Unit,
-    onToggleSave: () -> Unit,
-    onOpenDownload: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val lyricsLines = remember(release) { RnBStarDomain.extractCleanLyricsLines(release) }
-    val trackCountLabel = if (release.tracks.size == 1) "1 Track" else "${release.tracks.size} Tracks"
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(RnBStarColors.Surface)
-            .border(1.dp, RnBStarColors.Border, RoundedCornerShape(12.dp))
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 10f)
-                .clickable(onClick = onOpenRelease)
-        ) {
-            AsyncArtworkBox(
-                coverUrl = release.coverUrl,
-                lyricsLines = lyricsLines,
-                contentDescription = "${release.title} cover art",
-                modifier = Modifier.fillMaxSize()
-            )
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(RnBStarColors.Bg.copy(alpha = 0.85f))
-                    .border(1.dp, RnBStarColors.Border, RoundedCornerShape(999.dp))
-                    .padding(horizontal = 9.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = release.type,
-                    color = RnBStarColors.TextPrimary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.4.sp
-                )
-            }
-
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(if (isSaved) RnBStarColors.TabActiveFill else RnBStarColors.Bg.copy(alpha = 0.82f))
-                    .border(
-                        1.dp,
-                        if (isSaved) RnBStarColors.Accent else RnBStarColors.Border,
-                        CircleShape
-                    )
-                    .clickable(onClick = onToggleSave)
-            ) {
-                Icon(
-                    imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                    contentDescription = if (isSaved) "Remove bookmark" else "Save release",
-                    tint = if (isSaved) RnBStarColors.Accent else RnBStarColors.TextPrimary,
-                    modifier = Modifier.size(17.dp)
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp)
-        ) {
-            Text(
-                text = release.title,
-                color = RnBStarColors.TextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable(onClick = onOpenRelease)
-            )
-            if (artist != null) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = artist.name,
-                    color = RnBStarColors.Accent,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable { onFilterArtist(artist.id) }
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "${release.genre} • $trackCountLabel",
-                color = RnBStarColors.TextSecondary,
-                fontSize = 12.sp,
-                style = TextStyle(fontSize = 12.sp).tabular()
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(RnBStarColors.Surface2)
-                    .border(1.dp, RnBStarColors.BorderStrong, RoundedCornerShape(9.dp))
-                    .clickable(onClick = onOpenDownload)
-                    .padding(horizontal = 12.dp, vertical = 9.dp)
-            ) {
-                Text(
-                    text = "Free Download",
-                    color = RnBStarColors.TextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(
-                    imageVector = Icons.Rounded.Download,
-                    contentDescription = null,
-                    tint = RnBStarColors.Accent,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun RnBStarNavDrawer(
     activeView: RnBView,
-    savedCount: Int,
     downloadsCount: Int,
     onNavigate: (RnBView) -> Unit,
     onHomeReset: () -> Unit,
@@ -699,45 +495,8 @@ fun RnBStarNavDrawer(
                 onClick = { onNavigate(RnBView.DISCOVER) }
             )
             DrawerNavItem(
-                icon = Icons.Rounded.Person,
-                label = "Artists",
-                active = activeView == RnBView.ARTISTS,
-                onClick = { onNavigate(RnBView.ARTISTS) }
-            )
-            DrawerNavItem(
-                icon = Icons.Rounded.Album,
-                label = "Singles & Albums",
-                active = activeView == RnBView.CATALOG,
-                onClick = { onNavigate(RnBView.CATALOG) }
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(RnBStarColors.Border)
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Text(
-                text = "YOUR LIBRARY",
-                color = RnBStarColors.TextMuted,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.6.sp,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-            )
-            DrawerNavItem(
-                icon = Icons.Rounded.BookmarkBorder,
-                label = "Saved Releases",
-                count = savedCount,
-                active = activeView == RnBView.SAVED,
-                onClick = { onNavigate(RnBView.SAVED) }
-            )
-            DrawerNavItem(
                 icon = Icons.Rounded.Download,
-                label = "Download History",
+                label = "Downloads",
                 count = downloadsCount,
                 active = activeView == RnBView.DOWNLOADS,
                 onClick = { onNavigate(RnBView.DOWNLOADS) }
@@ -753,7 +512,7 @@ fun RnBStarNavDrawer(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "RnBStar v1.0.2 • 100% Free Lossless FLAC",
+                text = "RnBStar v1.0.3 • 100% Free Lossless FLAC",
                 color = RnBStarColors.TextMuted,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -780,7 +539,7 @@ fun RnBStarNavDrawer(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Refresh Catalog",
+                    text = "Refresh Music",
                     color = RnBStarColors.AccentInk,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
@@ -910,7 +669,7 @@ fun MiniPlayerBar(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (playback.isBuffering) "${track.artistName} • Buffering..." else "${track.artistName} • ${track.formatLabel}",
+                    text = if (playback.isBuffering) "${track.artistName} • Buffering..." else track.artistName,
                     color = RnBStarColors.TextSecondary,
                     fontSize = 11.sp,
                     maxLines = 1,

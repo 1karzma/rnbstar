@@ -1,11 +1,11 @@
 # RnBStar
 
-Mobile-first Bandcamp-style free R&B, Neo-Soul, and Ambient R&B music streaming and download platform styled with the **1K Theme**.
+Mobile-first Bandcamp-style free R&B music streaming, local playback, and lossless FLAC download platform styled with the **1K Theme**.
 
 ## Web App Features
-- **100% Free Lossless FLAC Streaming & Downloads:** No cover art uploads, carts, pricing, or checkout flows — releases display lyrics previews directly and stream/download in lossless **FLAC** only (logged to Download History).
-- **Views:** Music, Artists, Singles & Albums, Saved Releases, Download History, and dedicated Album & Single Detail Views with interactive waveform scrubber.
-- **Persistent Shell:** Top header bar with slide-out navigation drawer, plus a sticky bottom mini-player and full-screen Lyrics Now Playing overlay.
+- **Online + Local Music Playback:** Stream published lossless FLAC tracks from RnBStar and play local audio files directly from your device via the **`All / RnBStar / Local / Search`** filter bar (`+ Local` picker).
+- **100% Free Lossless FLAC Downloads:** No cover art uploads, carts, pricing, or checkout flows — releases display lyrics previews directly and download in lossless **FLAC** only (logged to **Downloads**).
+- **Simple Navigation:** **`Music`** and **`Downloads`** in the slide-out drawer, plus a sticky bottom mini-player, full-screen Lyrics Now Playing overlay, and Release Detail view with interactive waveform scrubber.
 
 ## Hosting & Deployment (Cloudflare Pages)
 - **Web App:** `https://rnbstar.elfumoja.com` (Cloudflare Pages fallback: `https://rnbstar.pages.dev`)
@@ -17,11 +17,12 @@ Built with Kotlin, Jetpack Compose Material 3, Media3 ExoPlayer, and OkHttp — 
 
 - **Latest APK:** [Download RnBStar.apk](https://rnbstar.elfumoja.com/RnBStar.apk)
 - **Features:**
-  - Live catalog sync with offline JSON caching & manual refresh
-  - Background audio streaming with `mediaPlayback` foreground service & Prev / Play-Pause / Next / Stop notification controls
-  - Lyrics-first release previews & full-screen Lyrics Now Playing view (strips LRC timestamps automatically) with Up Next queue
+  - Plays both online RnBStar FLAC streams (150 MiB disk cache, 64 MiB buffer target, network wake lock, auto-recovery) and **local device music** (`MediaStore` + app-scoped Downloads folder)
+  - Embedded lyrics reader for local FLAC, MP3 (ID3v2), M4A, and OGG/Opus tracks plus online lyrics preview
+  - Clean **`Music`** + **`Downloads`** navigation drawer (offline downloaded playback when available)
+  - Full-screen Lyrics Now Playing view (strips LRC timestamps automatically) with Up Next queue
   - Interactive 48-bar waveform scrubber & album tracklists
-  - Direct 1-tap `DownloadManager` lossless **FLAC** downloads with persistent Download History & Saved Releases
+  - Direct 1-tap `DownloadManager` lossless **FLAC** downloads
   - Styled strictly with the 1K Theme
 
 ### Build & Test Android App

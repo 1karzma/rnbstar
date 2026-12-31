@@ -24,8 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -54,11 +52,9 @@ fun ReleaseDetailScreen(
     state: RnBStarUiState,
     playback: RnBPlaybackState,
     onBack: () -> Unit,
-    onFilterArtist: (String) -> Unit,
     onPlayRelease: (String, Int) -> Unit,
     onTogglePlayPause: () -> Unit,
     onScrub: (String, Float) -> Unit,
-    onToggleSave: (String) -> Unit,
     onOpenDownload: (String, Int?) -> Unit,
     onBackToMusic: () -> Unit,
     modifier: Modifier = Modifier
@@ -114,7 +110,6 @@ fun ReleaseDetailScreen(
 
     val artist = state.getArtist(release.artistId)
     val isAlbum = release.type.equals("Album", ignoreCase = true)
-    val isSaved = state.savedIds.contains(release.id)
     val isCurrentRel = playback.currentTrack?.releaseId == release.id
     val activeTrackIndex = if (isCurrentRel) {
         (playback.currentTrack?.trackIndex ?: 0).coerceIn(0, (release.tracks.size - 1).coerceAtLeast(0))
@@ -142,7 +137,7 @@ fun ReleaseDetailScreen(
     val metaLine = if (isAlbum) {
         "${release.genre} • ${release.tracks.size} Tracks • ${release.year}"
     } else {
-        "${release.genre} • Single • ${RnBStarDomain.formatDurationSeconds(activeTrack?.durationSec ?: 0)}"
+        "${release.genre} • ${RnBStarDomain.formatDurationSeconds(activeTrack?.durationSec ?: 0)}"
     }
 
     Column(
@@ -163,31 +158,13 @@ fun ReleaseDetailScreen(
                 .border(1.dp, RnBStarColors.Border, RoundedCornerShape(14.dp))
         ) {
             AsyncArtworkBox(
-                coverUrl = release.coverUrl,
                 lyricsLines = lyricsLines,
-                contentDescription = "${release.title} cover art",
                 detail = true,
                 modifier = Modifier.fillMaxSize()
             )
         }
 
         Spacer(modifier = Modifier.height(14.dp))
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(RnBStarColors.TabActiveFill)
-                .border(1.dp, RnBStarColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                .padding(horizontal = 10.dp, vertical = 3.dp)
-        ) {
-            Text(
-                text = release.type,
-                color = RnBStarColors.Accent,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = release.title,
             color = RnBStarColors.TextPrimary,
@@ -200,8 +177,7 @@ fun ReleaseDetailScreen(
                 text = artist.name,
                 color = RnBStarColors.Accent,
                 fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.clickable { onFilterArtist(artist.id) }
+                fontWeight = FontWeight.Medium
             )
         }
         Spacer(modifier = Modifier.height(4.dp))
@@ -312,62 +288,35 @@ fun ReleaseDetailScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Primary Accent Free Download Button (dark AccentInk contrast!) + Bookmark Square
+        // Full-Width Primary Accent Download Button (dark AccentInk contrast)
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(RnBStarColors.Accent)
+                .clickable {
+                    onOpenDownload(release.id, if (isCurrentRel) activeTrackIndex else null)
+                }
+                .padding(horizontal = 14.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(46.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(RnBStarColors.Accent)
-                    .clickable {
-                        onOpenDownload(release.id, if (isCurrentRel) activeTrackIndex else null)
-                    }
-                    .padding(horizontal = 14.dp)
-            ) {
-                Text(
-                    text = "Free Download (FLAC)",
-                    color = RnBStarColors.AccentInk,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(
-                    imageVector = Icons.Rounded.Download,
-                    contentDescription = null,
-                    tint = RnBStarColors.AccentInk,
-                    modifier = Modifier.size(17.dp)
-                )
-            }
-
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (isSaved) RnBStarColors.TabActiveFill else RnBStarColors.Surface)
-                    .border(
-                        1.dp,
-                        if (isSaved) RnBStarColors.Accent else RnBStarColors.Border,
-                        RoundedCornerShape(10.dp)
-                    )
-                    .clickable { onToggleSave(release.id) }
-            ) {
-                Icon(
-                    imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                    contentDescription = if (isSaved) "Remove bookmark" else "Save release",
-                    tint = if (isSaved) RnBStarColors.Accent else RnBStarColors.TextPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            Text(
+                text = "Free Download (FLAC)",
+                color = RnBStarColors.AccentInk,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.Rounded.Download,
+                contentDescription = null,
+                tint = RnBStarColors.AccentInk,
+                modifier = Modifier.size(17.dp)
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))

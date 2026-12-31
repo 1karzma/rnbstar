@@ -1,32 +1,23 @@
 /* ==========================================================================
-   RnBStar — 1K Browser Mobile Music Tab Style Free R&B Streaming & Download App
-   Production-ready shell (no sample catalog data; ready for real artists & releases)
+   RnBStar — Simplified Music + Downloads + Local Audio Playback (1K Theme)
    ========================================================================== */
 
 (() => {
   'use strict';
 
-  /* ------------------------------------------------------------------------
-     1. Catalog Data (Empty by default — ready for real artists & releases)
-     ------------------------------------------------------------------------ */
-
-  // Set this to your deployed Cloudflare Worker URL (e.g. 'https://rnbstar-api.<your-subdomain>.workers.dev')
   const API_BASE = window.RNBSTAR_API_BASE || localStorage.getItem('rnbstar_api_base') || 'https://rnbstar-api.1archarisma.workers.dev';
 
   let ARTISTS = [];
   let RELEASES = [];
+  let LOCAL_TRACKS = [];
   let catalogLoading = Boolean(API_BASE);
   let catalogError = '';
 
-  /* ------------------------------------------------------------------------
-     2. Persistence & App State
-     ------------------------------------------------------------------------ */
-
-  const STORAGE_KEY = 'rnbstar_state_v2';
+  const STORAGE_KEY = 'rnbstar_state_v3';
 
   function loadPersisted() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('rnbstar_state_v2');
       if (!raw) return null;
       return JSON.parse(raw);
     } catch {
@@ -37,19 +28,14 @@
   const persisted = loadPersisted();
 
   const state = {
-    view: 'discover', // discover (Music Tab Home) | artists | catalog | saved | downloads | detail
+    view: 'discover', // discover | downloads | detail
     previousView: 'discover',
     selectedReleaseId: null,
-    homeFilter: 'all', // 'all' | 'Single' | 'Album'
-    selectedArtistFilter: 'all', // 'all' or artistId
-    catalogFilter: 'all', // 'all' | 'Single' | 'Album'
-    savedFilter: 'all', // 'all' | 'Single' | 'Album'
+    homeFilter: 'all', // 'all' | 'online' | 'local'
     searchOpen: false,
     globalSearch: '',
-    artistSearch: '',
-    savedIds: Array.isArray(persisted?.savedIds) ? persisted.savedIds : [],
     downloadHistory: Array.isArray(persisted?.downloadHistory) ? persisted.downloadHistory : [],
-    user: persisted?.user || null, // Starts unauthenticated per 1K Theme
+    user: persisted?.user || null,
     showNowPlaying: false,
     showQueueModal: false,
   };
@@ -59,7 +45,6 @@
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
-          savedIds: state.savedIds,
           downloadHistory: state.downloadHistory,
           user: state.user,
         })
@@ -77,15 +62,7 @@
     return RELEASES.find((r) => r.id === releaseId) || null;
   }
 
-  function getArtistReleaseCount(artistId) {
-    return RELEASES.filter((r) => r.artistId === artistId).length;
-  }
-
-  function inferTrackFormat() {
-    return 'FLAC';
-  }
-
-  function getAllTracks() {
+  function getOnlineTracks() {
     const items = [];
     RELEASES.forEach((rel) => {
       const artist = getArtist(rel.artistId);
@@ -101,21 +78,23 @@
           type: rel.type || 'Single',
           genre: rel.genre || '',
           duration: Number(track.duration || 0),
-          formatLabel: inferTrackFormat(rel, track),
+          formatLabel: 'FLAC',
           audioUrl: track.audioUrl || '',
           lyricsLines: getReleaseLyrics(rel, track),
+          isLocal: false,
         });
       });
     });
     return items;
   }
 
-  /* ------------------------------------------------------------------------
-     3. Artwork, Lyrics & Formatting Helpers
-     ------------------------------------------------------------------------ */
+  function getAllTracks() {
+    return [...getOnlineTracks(), ...LOCAL_TRACKS];
+  }
 
-  function getReleaseCoverUrl(release) {
-    return release?.coverUrl || release?.metadata?.coverUrl || release?.metadata?.image || '';
+  function findTrackByKey(trackKey) {
+    if (!trackKey) return null;
+    return getAllTracks().find((t) => t.key === trackKey) || null;
   }
 
   function getReleaseLyrics(release, track = null) {
@@ -185,28 +164,6 @@
     `;
   }
 
-  function renderAvatarMarkup(artist) {
-    if (artist?.avatarUrl) {
-      return `<img src="${escapeHtml(artist.avatarUrl)}" alt="${escapeHtml(artist.name)}" style="width:100%;height:100%;object-fit:cover;display:block" />`;
-    }
-    const initials = (artist?.initials || (artist?.name || '?').slice(0, 2)).toUpperCase();
-    const [c1, c2, c3] = artist?.palette || ['#1b202b', '#6ea4d8', '#141820'];
-    return `
-      <svg viewBox="0 0 80 80" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <defs>
-          <linearGradient id="av-${escapeHtml(artist?.id || 'default')}" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="${c1}"/>
-            <stop offset="100%" stop-color="${c3}"/>
-          </linearGradient>
-        </defs>
-        <rect width="80" height="80" fill="url(#av-${escapeHtml(artist?.id || 'default')})"/>
-        <circle cx="40" cy="30" r="14" fill="${c2}" fill-opacity="0.34"/>
-        <path d="M16 74c2-15 12-23 24-23s22 8 24 23" fill="${c2}" fill-opacity="0.28"/>
-        <text x="40" y="47" text-anchor="middle" fill="#EDF1F7" font-size="22" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">${escapeHtml(initials)}</text>
-      </svg>
-    `;
-  }
-
   function formatTime(sec) {
     const s = Math.max(0, Math.floor(sec || 0));
     const m = Math.floor(s / 60);
@@ -232,18 +189,19 @@
   }
 
   /* ------------------------------------------------------------------------
-     4. Audio Player Engine (Queue, Shuffle, Repeat, HTML5 Audio + Fallback)
+     Audio Player Engine (Online FLAC + Local Browser Audio Files)
      ------------------------------------------------------------------------ */
 
   const audioEl = new Audio();
   audioEl.preload = 'metadata';
 
   const player = {
+    trackKey: null,
     releaseId: null,
     trackIndex: 0,
     isPlaying: false,
     currentTime: 0,
-    queue: [], // Array of { releaseId, trackIndex }
+    queue: [], // Array of track keys
     baseQueue: [],
     shuffleEnabled: false,
     repeatMode: 'off', // 'off' | 'all' | 'one'
@@ -251,46 +209,25 @@
     tickTimer: null,
   };
 
-  function getCurrentRelease() {
-    return player.releaseId ? getRelease(player.releaseId) : null;
-  }
-
-  function getCurrentTrack() {
-    const rel = getCurrentRelease();
-    if (!rel || !Array.isArray(rel.tracks) || !rel.tracks.length) return null;
-    return rel.tracks[player.trackIndex] || rel.tracks[0];
-  }
-
   function getCurrentTrackItem() {
-    const rel = getCurrentRelease();
-    const track = getCurrentTrack();
-    if (!rel || !track) return null;
-    const artist = getArtist(rel.artistId);
+    if (!player.trackKey) return null;
+    const item = findTrackByKey(player.trackKey);
+    if (!item) return null;
     return {
-      key: `${rel.id}::${player.trackIndex}`,
-      releaseId: rel.id,
-      trackIndex: player.trackIndex,
-      title: track.title || rel.title || 'Untitled',
-      artistName: artist ? artist.name : track.artist || rel.artistName || 'Unknown Artist',
-      type: rel.type || 'Single',
-      duration: Number(track.duration || audioEl.duration || 0),
-      formatLabel: inferTrackFormat(rel, track),
-      audioUrl: track.audioUrl || '',
-      lyricsLines: getReleaseLyrics(rel, track),
+      ...item,
+      duration: Number(item.duration || (Number.isFinite(audioEl.duration) ? audioEl.duration : 0)),
     };
   }
 
   function getQueueIndex() {
-    return player.queue.findIndex(
-      (q) => q.releaseId === player.releaseId && q.trackIndex === player.trackIndex
-    );
+    return player.queue.indexOf(player.trackKey);
   }
 
   function ensureQueue() {
     if (!player.queue.length) {
-      const all = getAllTracks().map((t) => ({ releaseId: t.releaseId, trackIndex: t.trackIndex }));
-      player.baseQueue = all.slice();
-      player.queue = player.shuffleEnabled ? shuffleArray(all) : all;
+      const allKeys = getAllTracks().map((t) => t.key);
+      player.baseQueue = allKeys.slice();
+      player.queue = player.shuffleEnabled ? shuffleArray(allKeys) : allKeys;
     }
   }
 
@@ -302,6 +239,10 @@
   });
 
   audioEl.addEventListener('loadedmetadata', () => {
+    const item = findTrackByKey(player.trackKey);
+    if (item && item.isLocal && Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
+      item.duration = Math.round(audioEl.duration);
+    }
     updatePlaybackUI();
   });
 
@@ -319,16 +260,16 @@
 
   function startTrackPlayback() {
     stopAudioPlayback();
-    const track = getCurrentTrack();
-    if (!track) {
+    const item = getCurrentTrackItem();
+    if (!item) {
       player.isPlaying = false;
       updatePlaybackUI();
       return;
     }
 
-    if (track.audioUrl) {
-      if (audioEl.src !== track.audioUrl) {
-        audioEl.src = track.audioUrl;
+    if (item.audioUrl) {
+      if (audioEl.src !== item.audioUrl) {
+        audioEl.src = item.audioUrl;
       }
       audioEl.currentTime = player.currentTime;
       audioEl.play().catch(() => {
@@ -338,10 +279,9 @@
       return;
     }
 
-    // Fallback timer if a track has metadata without an audioUrl
     player.tickTimer = setInterval(() => {
       if (!player.isPlaying || player.isScrubbing) return;
-      const t = getCurrentTrack();
+      const t = getCurrentTrackItem();
       if (!t) return;
       player.currentTime += 0.25;
       if (player.currentTime >= (t.duration || 180)) {
@@ -363,7 +303,7 @@
   }
 
   function togglePlayPause() {
-    if (!getCurrentTrack()) return;
+    if (!getCurrentTrackItem()) return;
     if (player.isPlaying) {
       player.isPlaying = false;
       stopAudioPlayback();
@@ -377,36 +317,37 @@
     }
   }
 
-  function playTrack(releaseId, trackIndex = 0, queueSource = null) {
-    const rel = getRelease(releaseId);
-    if (!rel || !Array.isArray(rel.tracks) || !rel.tracks.length) return;
+  function playTrackByKey(trackKey, queueItems = null) {
+    const item = findTrackByKey(trackKey);
+    if (!item) return;
 
-    if (Array.isArray(queueSource) && queueSource.length) {
-      const normalized = queueSource.map((item) => ({
-        releaseId: item.releaseId,
-        trackIndex: item.trackIndex,
-      }));
-      player.baseQueue = normalized.slice();
-      player.queue = normalized.slice();
+    if (Array.isArray(queueItems) && queueItems.length) {
+      const keys = queueItems.map((q) => (typeof q === 'string' ? q : q.key));
+      player.baseQueue = keys.slice();
+      player.queue = keys.slice();
     } else {
       ensureQueue();
     }
 
-    const sameTrack = player.releaseId === releaseId && player.trackIndex === trackIndex;
-    if (sameTrack) {
+    if (player.trackKey === item.key) {
       togglePlayPause();
       return;
     }
 
-    player.releaseId = releaseId;
-    player.trackIndex = trackIndex;
+    player.trackKey = item.key;
+    player.releaseId = item.isLocal ? null : item.releaseId;
+    player.trackIndex = item.trackIndex || 0;
     player.currentTime = 0;
     player.isPlaying = true;
     startTrackPlayback();
     updatePlaybackUI();
-    if (state.view === 'discover' || (state.view === 'detail' && state.selectedReleaseId === releaseId)) {
+    if (state.view === 'discover' || (state.view === 'detail' && state.selectedReleaseId === item.releaseId)) {
       renderCurrentView();
     }
+  }
+
+  function playTrack(releaseId, trackIndex = 0, queueSource = null) {
+    playTrackByKey(`${releaseId}::${trackIndex}`, queueSource);
   }
 
   function playNextTrack(fromAutoEnd = false) {
@@ -427,9 +368,13 @@
       nextIdx = 0;
     }
 
-    const next = player.queue[nextIdx];
-    player.releaseId = next.releaseId;
-    player.trackIndex = next.trackIndex;
+    const nextKey = player.queue[nextIdx];
+    const nextItem = findTrackByKey(nextKey);
+    if (!nextItem) return;
+
+    player.trackKey = nextItem.key;
+    player.releaseId = nextItem.isLocal ? null : nextItem.releaseId;
+    player.trackIndex = nextItem.trackIndex || 0;
     player.currentTime = 0;
     if (player.isPlaying || !fromAutoEnd) {
       player.isPlaying = true;
@@ -452,9 +397,13 @@
 
     const idx = getQueueIndex();
     const prevIdx = idx <= 0 ? player.queue.length - 1 : idx - 1;
-    const prev = player.queue[prevIdx];
-    player.releaseId = prev.releaseId;
-    player.trackIndex = prev.trackIndex;
+    const prevKey = player.queue[prevIdx];
+    const prevItem = findTrackByKey(prevKey);
+    if (!prevItem) return;
+
+    player.trackKey = prevItem.key;
+    player.releaseId = prevItem.isLocal ? null : prevItem.releaseId;
+    player.trackIndex = prevItem.trackIndex || 0;
     player.currentTime = 0;
     player.isPlaying = true;
     startTrackPlayback();
@@ -465,11 +414,11 @@
   }
 
   function seekToSeconds(seconds) {
-    const track = getCurrentTrack();
-    if (!track) return;
-    const duration = track.duration || audioEl.duration || 0;
+    const item = getCurrentTrackItem();
+    if (!item) return;
+    const duration = item.duration || 0;
     player.currentTime = Math.max(0, Math.min(duration || seconds, seconds));
-    if (track.audioUrl && audioEl.src === track.audioUrl) {
+    if (item.audioUrl && audioEl.src === item.audioUrl) {
       audioEl.currentTime = player.currentTime;
     }
     updatePlaybackUI();
@@ -479,14 +428,16 @@
     const rel = getRelease(releaseId);
     if (!rel || !rel.tracks.length) return;
     const clamped = Math.max(0, Math.min(1, ratio));
-    if (player.releaseId !== releaseId) {
-      player.releaseId = releaseId;
-      player.trackIndex = 0;
-    }
-    const track = getCurrentTrack();
-    if (!track) return;
-    player.currentTime = clamped * (track.duration || audioEl.duration || 0);
-    if (track.audioUrl && audioEl.src === track.audioUrl) {
+    const targetKey = player.releaseId === releaseId ? player.trackKey : `${releaseId}::0`;
+    const item = findTrackByKey(targetKey);
+    if (!item) return;
+
+    player.trackKey = item.key;
+    player.releaseId = item.releaseId;
+    player.trackIndex = item.trackIndex;
+    const duration = item.duration || (Number.isFinite(audioEl.duration) ? audioEl.duration : 0);
+    player.currentTime = clamped * duration;
+    if (item.audioUrl && audioEl.src === item.audioUrl) {
       audioEl.currentTime = player.currentTime;
     }
     if (!player.isPlaying) {
@@ -500,11 +451,9 @@
     player.shuffleEnabled = !player.shuffleEnabled;
     ensureQueue();
     if (player.shuffleEnabled) {
-      const current = player.queue[getQueueIndex()];
-      const rest = player.queue.filter(
-        (q) => !(current && q.releaseId === current.releaseId && q.trackIndex === current.trackIndex)
-      );
-      player.queue = current ? [current, ...shuffleArray(rest)] : shuffleArray(player.queue);
+      const currentKey = player.trackKey;
+      const rest = player.queue.filter((k) => k !== currentKey);
+      player.queue = currentKey ? [currentKey, ...shuffleArray(rest)] : shuffleArray(player.queue);
     } else if (player.baseQueue.length) {
       player.queue = player.baseQueue.slice();
     }
@@ -519,8 +468,57 @@
     updatePlaybackUI();
   }
 
+  function handleLocalFilesSelected(fileList) {
+    const files = Array.from(fileList || []).filter((f) => {
+      const name = String(f.name || '').toLowerCase();
+      return (f.type && f.type.startsWith('audio/')) || /\.(flac|mp3|wav|m4a|ogg|aac|opus)$/i.test(name);
+    });
+    if (!files.length) {
+      showToast('No supported audio files selected');
+      return;
+    }
+
+    files.forEach((file) => {
+      const objectUrl = URL.createObjectURL(file);
+      const rawTitle = file.name.replace(/\.[^.]+$/, '') || 'Untitled Audio';
+      const ext = (file.name.split('.').pop() || 'AUDIO').toUpperCase();
+      const track = {
+        key: `local::${Date.now()}::${Math.random().toString(36).slice(2, 7)}`,
+        releaseId: '',
+        trackIndex: 0,
+        title: rawTitle,
+        artistId: '',
+        artistName: 'Local Music',
+        type: 'Local',
+        genre: '',
+        duration: 0,
+        formatLabel: ext,
+        audioUrl: objectUrl,
+        lyricsLines: [],
+        isLocal: true,
+      };
+      LOCAL_TRACKS.unshift(track);
+
+      const probe = new Audio();
+      probe.preload = 'metadata';
+      probe.onloadedmetadata = () => {
+        if (Number.isFinite(probe.duration) && probe.duration > 0) {
+          track.duration = Math.round(probe.duration);
+          if (state.view === 'discover') updateActiveViewResults();
+          updatePlaybackUI();
+        }
+      };
+      probe.src = objectUrl;
+    });
+
+    showToast(`Added ${files.length} local track${files.length === 1 ? '' : 's'}`);
+    if (state.view === 'discover') {
+      renderCurrentView();
+    }
+  }
+
   /* ------------------------------------------------------------------------
-     5. UI Helpers & Icons
+     UI Helpers & Icons
      ------------------------------------------------------------------------ */
 
   const ICONS = {
@@ -534,11 +532,8 @@
     lyrics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H8l-4 4V6a1 1 0 0 1 1-1z"></path><line x1="8" y1="9.5" x2="16" y2="9.5"></line><line x1="8" y1="13" x2="13" y2="13"></line></svg>',
     searchOpen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="20" y1="20" x2="16.2" y2="16.2"></line></svg>',
     close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>',
-    bookmarkOutline: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4.2L5 20V5a1 1 0 0 1 1-1z"></path></svg>',
-    bookmarkFilled: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4.2L5 20V5a1 1 0 0 1 1-1z"></path></svg>',
     download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"></path><polyline points="7.5,11 12,15.5 16.5,11"></polyline><path d="M5 19h14"></path></svg>',
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="11,6 5,12 11,18"></polyline></svg>',
-    search: '<svg class="search-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"></circle><line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line></svg>',
   };
 
   function showToast(message) {
@@ -555,12 +550,10 @@
   }
 
   function updateDrawerCounts() {
-    const savedValidCount = state.savedIds.filter((id) => Boolean(getRelease(id))).length;
-    const savedEl = document.getElementById('drawer-saved-count');
     const dlEl = document.getElementById('drawer-downloads-count');
-
-    savedEl.textContent = savedValidCount ? String(savedValidCount) : '';
-    dlEl.textContent = state.downloadHistory.length ? String(state.downloadHistory.length) : '';
+    if (dlEl) {
+      dlEl.textContent = state.downloadHistory.length ? String(state.downloadHistory.length) : '';
+    }
 
     document.querySelectorAll('.drawer-nav-item').forEach((btn) => {
       const active = btn.dataset.nav === state.view;
@@ -597,6 +590,11 @@
 
     document.getElementById('np-track-title').textContent = item.title;
     document.getElementById('np-track-artist').textContent = item.artistName;
+
+    const dlBtn = document.getElementById('np-download-btn');
+    if (dlBtn) {
+      dlBtn.hidden = Boolean(item.isLocal);
+    }
 
     const scrubber = document.getElementById('np-scrubber');
     if (!player.isScrubbing) {
@@ -656,7 +654,7 @@
     const ratio = duration > 0 ? Math.min(1, player.currentTime / duration) : 0;
 
     document.getElementById('mini-title').textContent = item.title;
-    document.getElementById('mini-artist').textContent = `${item.artistName} • ${item.formatLabel}`;
+    document.getElementById('mini-artist').textContent = item.artistName;
     document.getElementById('mini-progress-fill').style.width = `${(ratio * 100).toFixed(2)}%`;
 
     const miniPlayBtn = document.getElementById('mini-play-btn');
@@ -665,7 +663,7 @@
 
     updateNowPlayingOverlay();
 
-    if (state.view === 'detail' && state.selectedReleaseId === item.releaseId) {
+    if (state.view === 'detail' && !item.isLocal && state.selectedReleaseId === item.releaseId) {
       const detailPlay = document.getElementById('detail-play-btn');
       if (detailPlay) {
         detailPlay.innerHTML = player.isPlaying ? ICONS.pause : ICONS.play;
@@ -691,19 +689,16 @@
     backdrop.hidden = false;
 
     const allMap = new Map(getAllTracks().map((t) => [t.key, t]));
-    const queueItems = player.queue
-      .map((q) => allMap.get(`${q.releaseId}::${q.trackIndex}`))
-      .filter(Boolean);
+    const queueItems = player.queue.map((k) => allMap.get(k)).filter(Boolean);
 
     document.getElementById('queue-modal-title').textContent = `Up Next (${queueItems.length})`;
     const listEl = document.getElementById('queue-list');
     listEl.innerHTML = queueItems.length
       ? queueItems
           .map((item) => {
-            const active =
-              item.releaseId === player.releaseId && item.trackIndex === player.trackIndex;
+            const active = item.key === player.trackKey;
             return `
-              <button type="button" class="queue-item ${active ? 'active' : ''}" data-queue-play="${escapeHtml(item.releaseId)}" data-queue-index="${item.trackIndex}">
+              <button type="button" class="queue-item ${active ? 'active' : ''}" data-queue-play-key="${escapeHtml(item.key)}">
                 <span class="queue-item-title">${escapeHtml(item.title)}</span>
                 <span class="queue-item-dur num">${formatTime(item.duration)}</span>
               </button>
@@ -714,20 +709,18 @@
   }
 
   /* ------------------------------------------------------------------------
-     6. Reusable Component Renderers
+     Views
      ------------------------------------------------------------------------ */
 
   function renderAudioTrackRow(item) {
-    const isCurrent =
-      player.releaseId === item.releaseId && player.trackIndex === item.trackIndex;
+    const isCurrent = player.trackKey === item.key;
     const isPlaying = isCurrent && player.isPlaying;
 
     return `
       <button
         type="button"
         class="audio-track-row ${isCurrent ? 'current' : ''}"
-        data-home-play="${escapeHtml(item.releaseId)}"
-        data-home-index="${item.trackIndex}"
+        data-home-play-key="${escapeHtml(item.key)}"
       >
         <span class="track-icon-box" aria-hidden="true">
           ${isPlaying ? ICONS.graphicEq : ICONS.musicNote}
@@ -743,97 +736,22 @@
     `;
   }
 
-  function renderReleaseCard(release) {
-    const artist = getArtist(release.artistId);
-    const isSaved = state.savedIds.includes(release.id);
-    const trackCountLabel = release.tracks.length === 1 ? '1 Track' : `${release.tracks.length} Tracks`;
-
-    return `
-      <article class="release-card" data-release-id="${escapeHtml(release.id)}">
-        <div class="release-cover-wrap" data-open-release="${escapeHtml(release.id)}">
-          ${renderCoverMarkup(release)}
-          <span class="release-type-pill">${escapeHtml(release.type)}</span>
-          <button
-            type="button"
-            class="bookmark-fab ${isSaved ? 'saved' : ''}"
-            data-toggle-save="${escapeHtml(release.id)}"
-            aria-label="${isSaved ? 'Remove from Saved Releases' : 'Save release'}"
-            aria-pressed="${isSaved}"
-          >
-            ${isSaved ? ICONS.bookmarkFilled : ICONS.bookmarkOutline}
-          </button>
-        </div>
-        <div class="release-card-body">
-          <div class="release-card-info">
-            <h3 class="release-title" data-open-release="${escapeHtml(release.id)}">${escapeHtml(release.title)}</h3>
-            ${
-              artist
-                ? `<button type="button" class="release-artist-link" data-filter-artist="${escapeHtml(artist.id)}">${escapeHtml(artist.name)}</button>`
-                : ''
-            }
-            <div class="release-meta num">${escapeHtml(release.genre)} &bull; ${trackCountLabel}</div>
-          </div>
-          <button type="button" class="btn-download-outline" data-open-download="${escapeHtml(release.id)}">
-            <span>Free Download</span>
-            ${ICONS.download}
-          </button>
-        </div>
-      </article>
-    `;
-  }
-
-  function renderArtistCard(artist) {
-    const count = getArtistReleaseCount(artist.id);
-    const releaseLabel = count === 1 ? '1 Release' : `${count} Releases`;
-
-    return `
-      <article class="artist-card">
-        <div class="artist-card-left" data-filter-artist="${escapeHtml(artist.id)}" role="button" tabindex="0">
-          <div class="artist-avatar">${renderAvatarMarkup(artist)}</div>
-          <div class="artist-info">
-            <h3 class="artist-name">${escapeHtml(artist.name)}</h3>
-            <p class="artist-sub">${escapeHtml(artist.genre)}${artist.location ? ` &bull; ${escapeHtml(artist.location)}` : ''}</p>
-            <span class="artist-count-pill num">${releaseLabel} &bull; Free</span>
-          </div>
-        </div>
-      </article>
-    `;
-  }
-
-  function filterByGlobalSearch(releases) {
-    const q = state.globalSearch.trim().toLowerCase();
-    if (!q) return releases;
-    return releases.filter((r) => {
-      const artist = getArtist(r.artistId);
-      const trackMatch = r.tracks.some((t) => t.title.toLowerCase().includes(q));
-      return (
-        r.title.toLowerCase().includes(q) ||
-        (artist && artist.name.toLowerCase().includes(q)) ||
-        r.genre.toLowerCase().includes(q) ||
-        trackMatch
-      );
-    });
-  }
-
   function getFilteredHomeTracks() {
     const allTracks = getAllTracks();
     const needle = state.globalSearch.trim().toLowerCase();
     return allTracks.filter((track) => {
-      const matchesType = state.homeFilter === 'all' || track.type === state.homeFilter;
-      const matchesArtist =
-        state.selectedArtistFilter === 'all' || track.artistId === state.selectedArtistFilter;
+      const matchesSource =
+        state.homeFilter === 'all' ||
+        (state.homeFilter === 'online' && !track.isLocal) ||
+        (state.homeFilter === 'local' && track.isLocal);
       const matchesQuery =
         !needle ||
         track.title.toLowerCase().includes(needle) ||
         track.artistName.toLowerCase().includes(needle) ||
         track.genre.toLowerCase().includes(needle);
-      return matchesType && matchesArtist && matchesQuery;
+      return matchesSource && matchesQuery;
     });
   }
-
-  /* ------------------------------------------------------------------------
-     7. Page Views
-     ------------------------------------------------------------------------ */
 
   function renderViewSearchBar(placeholder) {
     if (!state.searchOpen) return '';
@@ -856,10 +774,7 @@
   }
 
   function renderDiscoverResultsHtml(allTracks = getAllTracks(), filteredTracks = getFilteredHomeTracks()) {
-    const hasActiveFilter =
-      state.homeFilter !== 'all' ||
-      state.selectedArtistFilter !== 'all' ||
-      Boolean(state.globalSearch.trim());
+    const hasActiveFilter = state.homeFilter !== 'all' || Boolean(state.globalSearch.trim());
 
     if (catalogLoading && !allTracks.length) {
       return `
@@ -873,94 +788,32 @@
     if (filteredTracks.length) {
       return `<div class="music-track-list">${filteredTracks.map(renderAudioTrackRow).join('')}</div>`;
     }
+    if (state.homeFilter === 'local' && !state.globalSearch.trim()) {
+      return `
+        <div class="music-empty-state">
+          <div class="music-empty-icon">${ICONS.musicNote}</div>
+          <h3 class="music-empty-title">No local music loaded</h3>
+          <p class="music-empty-desc">Select audio files from your device to play them in RnBStar.</p>
+          <button type="button" class="btn-primary music-empty-action" data-add-local>Add Local Audio Files</button>
+        </div>
+      `;
+    }
     return `
       <div class="music-empty-state">
         <div class="music-empty-icon">${ICONS.musicNote}</div>
-        <h3 class="music-empty-title">${catalogError ? 'Could not load catalog' : hasActiveFilter ? 'No matching tracks found' : 'No audio files found'}</h3>
+        <h3 class="music-empty-title">${catalogError && state.homeFilter !== 'local' ? 'Could not load catalog' : hasActiveFilter ? 'No matching tracks found' : 'No audio files found'}</h3>
         <p class="music-empty-desc">${
           hasActiveFilter
             ? 'Try clearing your search or switching filters.'
-            : 'Singles and albums will appear here once published.'
+            : 'RnBStar releases and local songs will appear here.'
         }</p>
         ${
           hasActiveFilter
             ? '<button type="button" class="btn-ghost-sm music-empty-action" id="reset-discover-btn">Show All Music</button>'
-            : ''
+            : '<button type="button" class="btn-ghost-sm music-empty-action" data-add-local>+ Add Local Audio</button>'
         }
       </div>
     `;
-  }
-
-  function getFilteredCatalogReleases() {
-    let list = RELEASES;
-    if (state.catalogFilter !== 'all') {
-      list = list.filter((r) => r.type === state.catalogFilter);
-    }
-    return filterByGlobalSearch(list);
-  }
-
-  function renderCatalogResultsHtml(list = getFilteredCatalogReleases()) {
-    if (list.length) {
-      return `<div class="card-stack">${list.map(renderReleaseCard).join('')}</div>`;
-    }
-    return `
-      <div class="empty-state">
-        <h3 class="empty-state-title">${RELEASES.length ? 'No releases found' : 'No releases yet'}</h3>
-        <p class="empty-state-desc">${
-          RELEASES.length
-            ? 'Try a different filter or clear your search.'
-            : 'All free singles and albums will appear here once published.'
-        }</p>
-      </div>
-    `;
-  }
-
-  function getFilteredSavedReleases() {
-    let list = RELEASES.filter((r) => state.savedIds.includes(r.id));
-    if (state.savedFilter !== 'all') {
-      list = list.filter((r) => r.type === state.savedFilter);
-    }
-    return filterByGlobalSearch(list);
-  }
-
-  function renderSavedResultsHtml(list = getFilteredSavedReleases()) {
-    if (list.length) {
-      return `<div class="card-stack">${list.map(renderReleaseCard).join('')}</div>`;
-    }
-    const hasSavedAny = RELEASES.some((r) => state.savedIds.includes(r.id));
-    const hasFilter = state.savedFilter !== 'all' || Boolean(state.globalSearch.trim());
-    return `
-      <div class="empty-state">
-        <h3 class="empty-state-title">${hasSavedAny && hasFilter ? 'No matching saved releases' : 'No saved releases yet'}</h3>
-        <p class="empty-state-desc">${
-          hasSavedAny && hasFilter
-            ? 'Try a different filter or clear your search.'
-            : 'Tap the bookmark icon on any single or album to save it here.'
-        }</p>
-        ${hasSavedAny && hasFilter ? '' : '<button type="button" class="btn-primary" data-go-view="discover">Back to Music</button>'}
-      </div>
-    `;
-  }
-
-  function renderArtistsResultsHtml() {
-    const q = (state.artistSearch || state.globalSearch).trim().toLowerCase();
-    let list = ARTISTS;
-    if (q) {
-      list = list.filter(
-        (a) =>
-          a.name.toLowerCase().includes(q) ||
-          a.genre.toLowerCase().includes(q) ||
-          (a.location && a.location.toLowerCase().includes(q))
-      );
-    }
-    return list.length
-      ? `<div class="card-stack">${list.map(renderArtistCard).join('')}</div>`
-      : `
-        <div class="empty-state">
-          <h3 class="empty-state-title">${q ? 'No artists found' : 'No artists yet'}</h3>
-          ${q ? '<p class="empty-state-desc">Try a different artist name, genre, or city.</p>' : ''}
-        </div>
-      `;
   }
 
   function updateActiveViewResults() {
@@ -972,117 +825,33 @@
       resultsEl.innerHTML = renderDiscoverResultsHtml(allTracks, filteredTracks);
       const shuffleBtn = document.getElementById('home-shuffle-btn');
       if (shuffleBtn) shuffleBtn.hidden = !filteredTracks.length;
-    } else if (state.view === 'catalog') {
-      const list = getFilteredCatalogReleases();
-      resultsEl.innerHTML = renderCatalogResultsHtml(list);
-      const subEl = document.getElementById('catalog-subtitle');
-      if (subEl) subEl.innerHTML = `All free releases &bull; ${list.length} tracks &amp; albums`;
-    } else if (state.view === 'saved') {
-      resultsEl.innerHTML = renderSavedResultsHtml();
-    } else if (state.view === 'artists') {
-      resultsEl.innerHTML = renderArtistsResultsHtml();
     }
   }
 
   function renderDiscoverView() {
+    const onlineCount = getOnlineTracks().length;
+    const localCount = LOCAL_TRACKS.length;
     const allTracks = getAllTracks();
-    const singlesCount = allTracks.filter((t) => t.type === 'Single').length;
-    const albumsCount = allTracks.filter((t) => t.type === 'Album').length;
     const filteredTracks = getFilteredHomeTracks();
-    const activeArtist =
-      state.selectedArtistFilter !== 'all' ? getArtist(state.selectedArtistFilter) : null;
     const searchActive = state.searchOpen || Boolean(state.globalSearch.trim());
 
     const controlsHtml = `
       <div class="music-controls-row">
         <div class="music-chips-scroll" role="tablist" aria-label="Filter music">
           <button type="button" class="music-chip num ${state.homeFilter === 'all' ? 'active' : ''}" data-home-filter="all">All (${allTracks.length})</button>
-          <button type="button" class="music-chip num ${state.homeFilter === 'Single' ? 'active' : ''}" data-home-filter="Single">Singles (${singlesCount})</button>
-          <button type="button" class="music-chip num ${state.homeFilter === 'Album' ? 'active' : ''}" data-home-filter="Album">Albums (${albumsCount})</button>
+          <button type="button" class="music-chip num ${state.homeFilter === 'online' ? 'active' : ''}" data-home-filter="online">RnBStar (${onlineCount})</button>
+          <button type="button" class="music-chip num ${state.homeFilter === 'local' ? 'active' : ''}" data-home-filter="local">Local (${localCount})</button>
+          <button type="button" class="music-chip" data-add-local>+ Local</button>
           <button type="button" class="music-chip music-chip--search ${searchActive ? 'active' : ''}" data-toggle-search aria-expanded="${state.searchOpen}" aria-controls="view-search-bar">
             ${ICONS.searchOpen}<span>Search</span>
           </button>
         </div>
         <button type="button" class="music-shuffle-btn" id="home-shuffle-btn" aria-label="Shuffle play" ${filteredTracks.length ? '' : 'hidden'}>${ICONS.shuffle}</button>
       </div>
-      ${
-        activeArtist
-          ? `<div class="active-filter-row">
-              <button type="button" class="music-chip active music-chip--artist" id="clear-artist-chip" aria-label="Clear artist filter">
-                <span>${escapeHtml(activeArtist.name)}</span>
-                <span class="chip-x">&times;</span>
-              </button>
-            </div>`
-          : ''
-      }
       ${renderViewSearchBar('Filter songs, artists...')}
     `;
 
     return `${controlsHtml}<div id="view-results">${renderDiscoverResultsHtml(allTracks, filteredTracks)}</div>`;
-  }
-
-  function renderArtistsView() {
-    return `
-      <div class="page-header">
-        <h1 class="page-title">Artists</h1>
-      </div>
-      <div class="artist-search-wrap">
-        ${ICONS.search}
-        <input
-          type="search"
-          id="artist-search-input"
-          class="search-input"
-          placeholder="Search artists..."
-          value="${escapeHtml(state.artistSearch)}"
-          autocomplete="off"
-          spellcheck="false"
-        />
-      </div>
-      <div id="view-results">${renderArtistsResultsHtml()}</div>
-    `;
-  }
-
-  function renderCatalogView() {
-    const list = getFilteredCatalogReleases();
-    const searchActive = state.searchOpen || Boolean(state.globalSearch.trim());
-
-    return `
-      <div class="page-header">
-        <h1 class="page-title">Singles &amp; Albums</h1>
-        <p class="page-subtitle num" id="catalog-subtitle">All free releases &bull; ${list.length} tracks &amp; albums</p>
-      </div>
-      <div class="pill-row" role="tablist" aria-label="Filter by release type">
-        <button type="button" class="filter-pill ${state.catalogFilter === 'all' ? 'active' : ''}" data-catalog-filter="all">All</button>
-        <button type="button" class="filter-pill ${state.catalogFilter === 'Single' ? 'active' : ''}" data-catalog-filter="Single">Singles</button>
-        <button type="button" class="filter-pill ${state.catalogFilter === 'Album' ? 'active' : ''}" data-catalog-filter="Album">Albums</button>
-        <button type="button" class="filter-pill filter-pill--search ${searchActive ? 'active' : ''}" data-toggle-search aria-expanded="${state.searchOpen}" aria-controls="view-search-bar">
-          ${ICONS.searchOpen}<span>Search</span>
-        </button>
-      </div>
-      ${renderViewSearchBar('Search singles & albums...')}
-      <div id="view-results">${renderCatalogResultsHtml(list)}</div>
-    `;
-  }
-
-  function renderSavedView() {
-    const list = getFilteredSavedReleases();
-    const searchActive = state.searchOpen || Boolean(state.globalSearch.trim());
-
-    return `
-      <div class="page-header">
-        <h1 class="page-title">Saved Releases</h1>
-      </div>
-      <div class="pill-row" role="tablist" aria-label="Filter saved releases">
-        <button type="button" class="filter-pill ${state.savedFilter === 'all' ? 'active' : ''}" data-saved-filter="all">All</button>
-        <button type="button" class="filter-pill ${state.savedFilter === 'Single' ? 'active' : ''}" data-saved-filter="Single">Singles</button>
-        <button type="button" class="filter-pill ${state.savedFilter === 'Album' ? 'active' : ''}" data-saved-filter="Album">Albums</button>
-        <button type="button" class="filter-pill filter-pill--search ${searchActive ? 'active' : ''}" data-toggle-search aria-expanded="${state.searchOpen}" aria-controls="view-search-bar">
-          ${ICONS.searchOpen}<span>Search</span>
-        </button>
-      </div>
-      ${renderViewSearchBar('Search saved releases...')}
-      <div id="view-results">${renderSavedResultsHtml(list)}</div>
-    `;
   }
 
   function renderDownloadsView() {
@@ -1092,7 +861,7 @@
       <div class="page-header">
         <div class="page-header-row">
           <div>
-            <h1 class="page-title">Download History</h1>
+            <h1 class="page-title">Downloads</h1>
           </div>
           ${items.length ? '<button type="button" class="btn-ghost-sm" id="clear-downloads-btn">Clear</button>' : ''}
         </div>
@@ -1114,7 +883,6 @@
                       <div class="history-info">
                         <div class="history-title" ${rel ? `data-open-release="${escapeHtml(rel.id)}"` : ''}>${escapeHtml(title)}</div>
                         <div class="history-meta">
-                          <span class="format-pill-sm">${escapeHtml(item.format)}</span>
                           ${escapeHtml(artistName)}${artistName ? ' &bull; ' : ''}<span class="num">${escapeHtml(item.downloadedAt)}</span>
                         </div>
                       </div>
@@ -1174,9 +942,8 @@
 
     const artist = getArtist(rel.artistId);
     const isAlbum = rel.type === 'Album';
-    const isSaved = state.savedIds.includes(rel.id);
     const isCurrentRel = player.releaseId === rel.id;
-    const activeTrack = (isCurrentRel && getCurrentTrack()) || rel.tracks[0];
+    const activeTrack = (isCurrentRel && rel.tracks[player.trackIndex]) || rel.tracks[0];
     const activeTime = isCurrentRel ? player.currentTime : 0;
     const duration = activeTrack?.duration || 0;
     const ratio = duration > 0 ? Math.min(1, activeTime / duration) : 0;
@@ -1185,7 +952,7 @@
 
     const metaLine = isAlbum
       ? `${escapeHtml(rel.genre)} &bull; ${rel.tracks.length} Tracks &bull; ${rel.year}`
-      : `${escapeHtml(rel.genre)} &bull; Single &bull; ${formatTime(duration)}`;
+      : `${escapeHtml(rel.genre)} &bull; ${formatTime(duration)}`;
 
     const tracklistHtml = isAlbum
       ? `
@@ -1219,13 +986,8 @@
         ${renderCoverMarkup(rel, 'release-cover-art', { detail: true, track: activeTrack })}
       </div>
 
-      <span class="detail-type-pill">${escapeHtml(rel.type)}</span>
       <h1 class="detail-title">${escapeHtml(rel.title)}</h1>
-      ${
-        artist
-          ? `<button type="button" class="detail-artist-btn" data-filter-artist="${escapeHtml(artist.id)}">${escapeHtml(artist.name)}</button>`
-          : ''
-      }
+      ${artist ? `<div class="detail-artist-btn">${escapeHtml(artist.name)}</div>` : ''}
       <p class="detail-meta num">${metaLine}</p>
 
       <div class="waveform-card">
@@ -1256,15 +1018,6 @@
           <span>Free Download (FLAC)</span>
           ${ICONS.download}
         </button>
-        <button
-          type="button"
-          class="btn-bookmark-square ${isSaved ? 'saved' : ''}"
-          data-toggle-save="${escapeHtml(rel.id)}"
-          aria-label="${isSaved ? 'Remove bookmark' : 'Save release'}"
-          aria-pressed="${isSaved}"
-        >
-          ${isSaved ? ICONS.bookmarkFilled : ICONS.bookmarkOutline}
-        </button>
       </div>
 
       ${tracklistHtml}
@@ -1276,24 +1029,13 @@
     let html = '';
 
     switch (state.view) {
-      case 'discover':
-        html = renderDiscoverView();
-        break;
-      case 'artists':
-        html = renderArtistsView();
-        break;
-      case 'catalog':
-        html = renderCatalogView();
-        break;
-      case 'saved':
-        html = renderSavedView();
-        break;
       case 'downloads':
         html = renderDownloadsView();
         break;
       case 'detail':
         html = renderDetailView();
         break;
+      case 'discover':
       default:
         html = renderDiscoverView();
     }
@@ -1303,23 +1045,15 @@
     updatePlaybackUI();
   }
 
-  /* ------------------------------------------------------------------------
-     8. Navigation, Drawer, Modals & User Actions
-     ------------------------------------------------------------------------ */
-
   function navigateTo(viewName, opts = {}) {
     if (viewName === 'detail') {
-      if (state.view !== 'detail') {
-        state.previousView = state.view;
-      }
+      if (state.view !== 'detail') state.previousView = state.view;
       state.selectedReleaseId = opts.releaseId;
     } else {
       state.selectedReleaseId = null;
     }
-    if (!state.globalSearch.trim()) {
-      state.searchOpen = false;
-    }
-    state.view = viewName;
+    if (!state.globalSearch.trim()) state.searchOpen = false;
+    state.view = viewName === 'downloads' || viewName === 'detail' ? viewName : 'discover';
     closeDrawer();
     renderCurrentView();
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -1347,25 +1081,8 @@
     drawer.setAttribute('aria-hidden', 'true');
     btn.setAttribute('aria-expanded', 'false');
     setTimeout(() => {
-      if (!drawer.classList.contains('open')) {
-        backdrop.hidden = true;
-      }
+      if (!drawer.classList.contains('open')) backdrop.hidden = true;
     }, 230);
-  }
-
-  function toggleSaveRelease(releaseId) {
-    const rel = getRelease(releaseId);
-    if (!rel) return;
-    const idx = state.savedIds.indexOf(releaseId);
-    if (idx >= 0) {
-      state.savedIds.splice(idx, 1);
-      showToast(`Removed "${rel.title}" from Saved Releases`);
-    } else {
-      state.savedIds.unshift(releaseId);
-      showToast(`Saved "${rel.title}"`);
-    }
-    persistState();
-    renderCurrentView();
   }
 
   function triggerFlacDownload(releaseId) {
@@ -1403,18 +1120,13 @@
       format: 'FLAC',
       downloadedAt: `Today, ${stamp}`,
     });
-    if (state.downloadHistory.length > 50) {
-      state.downloadHistory.pop();
-    }
+    if (state.downloadHistory.length > 50) state.downloadHistory.pop();
     persistState();
     updateDrawerCounts();
     showToast(`Downloading ${rel.title} (FLAC)`);
-    if (state.view === 'downloads') {
-      renderCurrentView();
-    }
+    if (state.view === 'downloads') renderCurrentView();
   }
 
-  /* 1K Theme Handle Normalization (Elfumoja Standard) */
   function normalizeHandle(raw) {
     const stripped = String(raw || '').replace(/\s+/g, '');
     if (!stripped || stripped === '@') return '';
@@ -1432,31 +1144,26 @@
     document.getElementById('auth-modal-backdrop').hidden = true;
   }
 
-  /* ------------------------------------------------------------------------
-     9. Global Event Delegation & Wiring
-     ------------------------------------------------------------------------ */
-
   function initEvents() {
-    document.getElementById('brand-home-btn').addEventListener('click', () => {
-      state.selectedArtistFilter = 'all';
-      navigateTo('discover');
-    });
-    document.getElementById('drawer-brand-btn').addEventListener('click', () => {
-      state.selectedArtistFilter = 'all';
-      navigateTo('discover');
-    });
+    const localInput = document.getElementById('local-music-input');
+    if (localInput) {
+      localInput.addEventListener('change', (e) => {
+        handleLocalFilesSelected(e.target.files);
+        e.target.value = '';
+      });
+    }
+
+    document.getElementById('brand-home-btn').addEventListener('click', () => navigateTo('discover'));
+    document.getElementById('drawer-brand-btn').addEventListener('click', () => navigateTo('discover'));
 
     document.getElementById('menu-open-btn').addEventListener('click', openDrawer);
     document.getElementById('menu-close-btn').addEventListener('click', closeDrawer);
     document.getElementById('nav-drawer-backdrop').addEventListener('click', closeDrawer);
 
     document.querySelectorAll('.drawer-nav-item').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        navigateTo(btn.dataset.nav);
-      });
+      btn.addEventListener('click', () => navigateTo(btn.dataset.nav));
     });
 
-    // Mini-Player events
     document.getElementById('mini-play-btn').addEventListener('click', (e) => {
       e.stopPropagation();
       togglePlayPause();
@@ -1467,20 +1174,19 @@
     });
     const miniTrigger = document.getElementById('mini-track-trigger');
     miniTrigger.addEventListener('click', () => {
-      if (getCurrentTrack()) {
+      if (getCurrentTrackItem()) {
         state.showNowPlaying = true;
         updateNowPlayingOverlay();
       }
     });
     miniTrigger.addEventListener('keydown', (e) => {
-      if ((e.key === 'Enter' || e.key === ' ') && getCurrentTrack()) {
+      if ((e.key === 'Enter' || e.key === ' ') && getCurrentTrackItem()) {
         e.preventDefault();
         state.showNowPlaying = true;
         updateNowPlayingOverlay();
       }
     });
 
-    // Now Playing Overlay events
     document.getElementById('np-close-btn').addEventListener('click', () => {
       state.showNowPlaying = false;
       updateNowPlayingOverlay();
@@ -1490,9 +1196,7 @@
       renderQueueModal();
     });
     document.getElementById('np-download-btn').addEventListener('click', () => {
-      if (player.releaseId) {
-        triggerFlacDownload(player.releaseId);
-      }
+      if (player.releaseId) triggerFlacDownload(player.releaseId);
     });
     document.getElementById('np-play-btn').addEventListener('click', togglePlayPause);
     document.getElementById('np-next-btn').addEventListener('click', () => playNextTrack(false));
@@ -1513,11 +1217,9 @@
       const item = getCurrentTrackItem();
       player.isScrubbing = false;
       if (!item) return;
-      const fraction = Number(e.target.value) / 1000;
-      seekToSeconds(fraction * item.duration);
+      seekToSeconds((Number(e.target.value) / 1000) * item.duration);
     });
 
-    // Queue Modal events
     const closeQueue = () => {
       state.showQueueModal = false;
       renderQueueModal();
@@ -1528,13 +1230,12 @@
       if (e.target.id === 'queue-modal-backdrop') closeQueue();
     });
     document.getElementById('queue-list').addEventListener('click', (e) => {
-      const row = e.target.closest('[data-queue-play]');
+      const row = e.target.closest('[data-queue-play-key]');
       if (!row) return;
-      playTrack(row.dataset.queuePlay, Number(row.dataset.queueIndex), player.queue);
+      playTrackByKey(row.dataset.queuePlayKey, player.queue);
       closeQueue();
     });
 
-    // Auth Modal events
     document.getElementById('drawer-auth-btn').addEventListener('click', openAuthModal);
     document.getElementById('auth-modal-close').addEventListener('click', closeAuthModal);
     document.getElementById('auth-modal-backdrop').addEventListener('click', (e) => {
@@ -1589,7 +1290,6 @@
       showToast('Signed out');
     });
 
-    // Main View Event Delegation
     const appViewEl = document.getElementById('app-view');
 
     appViewEl.addEventListener('input', (e) => {
@@ -1598,20 +1298,18 @@
         const clearBtn = document.getElementById('global-search-clear');
         if (clearBtn) clearBtn.hidden = !state.globalSearch;
         updateActiveViewResults();
-        return;
-      }
-      if (e.target.id === 'artist-search-input') {
-        state.artistSearch = e.target.value;
-        updateActiveViewResults();
       }
     });
 
     appViewEl.addEventListener('click', (e) => {
+      if (e.target.closest('[data-add-local]')) {
+        document.getElementById('local-music-input')?.click();
+        return;
+      }
+
       if (e.target.closest('[data-toggle-search]')) {
         state.searchOpen = !state.searchOpen;
-        if (!state.searchOpen) {
-          state.globalSearch = '';
-        }
+        if (!state.searchOpen) state.globalSearch = '';
         renderCurrentView();
         if (state.searchOpen) {
           const freshInput = document.getElementById('global-search-input');
@@ -1644,40 +1342,20 @@
         return;
       }
 
-      const savedFilterBtn = e.target.closest('[data-saved-filter]');
-      if (savedFilterBtn) {
-        state.savedFilter = savedFilterBtn.dataset.savedFilter;
-        renderCurrentView();
-        return;
-      }
-
-      if (e.target.closest('#clear-artist-chip')) {
-        state.selectedArtistFilter = 'all';
-        renderCurrentView();
-        return;
-      }
-
       if (e.target.closest('#home-shuffle-btn')) {
         const filtered = getFilteredHomeTracks();
         if (filtered.length) {
           const shuffled = shuffleArray(filtered);
           player.shuffleEnabled = true;
-          playTrack(shuffled[0].releaseId, shuffled[0].trackIndex, shuffled);
+          playTrackByKey(shuffled[0].key, shuffled);
         }
         return;
       }
 
-      const homeTrackRow = e.target.closest('[data-home-play]');
+      const homeTrackRow = e.target.closest('[data-home-play-key]');
       if (homeTrackRow) {
         const filtered = getFilteredHomeTracks();
-        playTrack(homeTrackRow.dataset.homePlay, Number(homeTrackRow.dataset.homeIndex), filtered);
-        return;
-      }
-
-      const saveBtn = e.target.closest('[data-toggle-save]');
-      if (saveBtn) {
-        e.stopPropagation();
-        toggleSaveRelease(saveBtn.dataset.toggleSave);
+        playTrackByKey(homeTrackRow.dataset.homePlayKey, filtered);
         return;
       }
 
@@ -1685,21 +1363,6 @@
       if (dlBtn) {
         e.stopPropagation();
         triggerFlacDownload(dlBtn.dataset.openDownload);
-        return;
-      }
-
-      const jumpArtist = e.target.closest('[data-filter-artist]');
-      if (jumpArtist) {
-        e.stopPropagation();
-        state.selectedArtistFilter = jumpArtist.dataset.filterArtist;
-        navigateTo('discover');
-        return;
-      }
-
-      const catalogBtn = e.target.closest('[data-catalog-filter]');
-      if (catalogBtn) {
-        state.catalogFilter = catalogBtn.dataset.catalogFilter;
-        renderCurrentView();
         return;
       }
 
@@ -1718,11 +1381,8 @@
       const detailPlay = e.target.closest('[data-detail-play]');
       if (detailPlay) {
         const relId = detailPlay.dataset.detailPlay;
-        if (player.releaseId === relId) {
-          togglePlayPause();
-        } else {
-          playTrack(relId, 0);
-        }
+        if (player.releaseId === relId) togglePlayPause();
+        else playTrack(relId, 0);
         return;
       }
 
@@ -1735,8 +1395,7 @@
       const wave = e.target.closest('[data-scrub-release]');
       if (wave) {
         const rect = wave.getBoundingClientRect();
-        const ratio = (e.clientX - rect.left) / rect.width;
-        seekToRatio(wave.dataset.scrubRelease, ratio);
+        seekToRatio(wave.dataset.scrubRelease, (e.clientX - rect.left) / rect.width);
         return;
       }
 
@@ -1748,7 +1407,6 @@
 
       if (e.target.closest('#reset-discover-btn')) {
         state.homeFilter = 'all';
-        state.selectedArtistFilter = 'all';
         state.globalSearch = '';
         state.searchOpen = false;
         renderCurrentView();
@@ -1759,7 +1417,7 @@
         state.downloadHistory = [];
         persistState();
         renderCurrentView();
-        showToast('Download history cleared');
+        showToast('Downloads cleared');
       }
     });
 
@@ -1806,10 +1464,6 @@
       renderCurrentView();
     }
   }
-
-  /* ------------------------------------------------------------------------
-     10. Boot
-     ------------------------------------------------------------------------ */
 
   initEvents();
   renderCurrentView();

@@ -11,17 +11,19 @@ import kotlin.math.sin
 
 enum class RnBView {
     DISCOVER,
-    ARTISTS,
-    CATALOG,
-    SAVED,
     DOWNLOADS,
     DETAIL
 }
 
-enum class TypeFilter(val label: String) {
+enum class TrackSource {
+    ONLINE,
+    LOCAL
+}
+
+enum class MusicSourceFilter(val label: String) {
     ALL("All"),
-    SINGLE("Singles"),
-    ALBUM("Albums")
+    RNBSTAR("RnBStar"),
+    LOCAL("Local")
 }
 
 enum class AudioFormat(
@@ -100,8 +102,11 @@ data class FlatTrackItem(
     val audioUrl: String,
     val coverUrl: String,
     val lyricsLines: List<String>,
-    val downloads: TrackDownloads = TrackDownloads()
-)
+    val downloads: TrackDownloads = TrackDownloads(),
+    val source: TrackSource = TrackSource.ONLINE
+) {
+    val isLocal: Boolean get() = source == TrackSource.LOCAL
+}
 
 data class DownloadHistoryEntry(
     val id: String,
@@ -264,14 +269,19 @@ object RnBStarDomain {
         return "${parts[0].first()}${parts[1].first()}".uppercase()
     }
 
+    fun stripLrcTimestamps(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        return raw.split(Regex("\\r?\\n"))
+            .map { line -> line.replace(LRC_PREFIX_REGEX, "").trim() }
+            .filter { it.isNotEmpty() }
+    }
+
     fun extractCleanLyricsLines(release: RnBRelease?, track: RnBTrack? = null): List<String> {
         val raw = track?.lyrics?.takeIf { it.isNotBlank() }
             ?: release?.tracks?.firstOrNull { it.lyrics.isNotBlank() }?.lyrics
             ?: return emptyList()
 
-        return raw.split(Regex("\\r?\\n"))
-            .map { line -> line.replace(LRC_PREFIX_REGEX, "").trim() }
-            .filter { it.isNotEmpty() }
+        return stripLrcTimestamps(raw)
     }
 
     fun inferTrackFormat(release: RnBRelease?, track: RnBTrack?): String = "FLAC"
@@ -307,58 +317,21 @@ object RnBStarDomain {
 
     fun filterTracks(
         tracks: List<FlatTrackItem>,
-        typeFilter: TypeFilter,
-        artistId: String?,
+        sourceFilter: MusicSourceFilter,
         query: String
     ): List<FlatTrackItem> {
         val needle = query.trim().lowercase()
-        val artistFilter = artistId?.takeIf { it.isNotBlank() }
         return tracks.filter { track ->
-            val matchesType = when (typeFilter) {
-                TypeFilter.ALL -> true
-                TypeFilter.SINGLE -> track.type.equals("Single", ignoreCase = true)
-                TypeFilter.ALBUM -> track.type.equals("Album", ignoreCase = true)
+            val matchesSource = when (sourceFilter) {
+                MusicSourceFilter.ALL -> true
+                MusicSourceFilter.RNBSTAR -> track.source == TrackSource.ONLINE
+                MusicSourceFilter.LOCAL -> track.source == TrackSource.LOCAL
             }
-            val matchesArtist = artistFilter == null || track.artistId == artistFilter
             val matchesQuery = needle.isEmpty() ||
                 track.title.lowercase().contains(needle) ||
                 track.artistName.lowercase().contains(needle) ||
                 track.genre.lowercase().contains(needle)
-            matchesType && matchesArtist && matchesQuery
-        }
-    }
-
-    fun filterReleases(
-        releases: List<RnBRelease>,
-        artists: List<RnBArtist>,
-        typeFilter: TypeFilter,
-        query: String
-    ): List<RnBRelease> {
-        val artistMap = artists.associateBy { it.id }
-        val needle = query.trim().lowercase()
-        return releases.filter { rel ->
-            val matchesType = when (typeFilter) {
-                TypeFilter.ALL -> true
-                TypeFilter.SINGLE -> rel.type.equals("Single", ignoreCase = true)
-                TypeFilter.ALBUM -> rel.type.equals("Album", ignoreCase = true)
-            }
-            if (!matchesType) return@filter false
-            if (needle.isEmpty()) return@filter true
-            val artistName = artistMap[rel.artistId]?.name.orEmpty().lowercase()
-            rel.title.lowercase().contains(needle) ||
-                artistName.contains(needle) ||
-                rel.genre.lowercase().contains(needle) ||
-                rel.tracks.any { it.title.lowercase().contains(needle) }
-        }
-    }
-
-    fun filterArtists(artists: List<RnBArtist>, query: String): List<RnBArtist> {
-        val needle = query.trim().lowercase()
-        if (needle.isEmpty()) return artists
-        return artists.filter { artist ->
-            artist.name.lowercase().contains(needle) ||
-                artist.genre.lowercase().contains(needle) ||
-                artist.location.lowercase().contains(needle)
+            matchesSource && matchesQuery
         }
     }
 

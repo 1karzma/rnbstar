@@ -1,5 +1,6 @@
 package com.onek.rnbstar.ui.screens
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import com.onek.rnbstar.data.RnBStarDomain
+import com.onek.rnbstar.media.AudioLyricsExtractor
 import com.onek.rnbstar.media.RnBPlaybackState
 import com.onek.rnbstar.ui.components.TactileIconButton
 import com.onek.rnbstar.ui.theme.RnBStarColors
@@ -71,10 +74,27 @@ fun NowPlayingOverlay(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit
 ) {
+    val context = LocalContext.current
     val track = playback.currentTrack ?: return
     val durationMs = playback.durationMs.coerceAtLeast(1L)
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
+    var localLyricsLoading by remember { mutableStateOf(false) }
+    var localLyricsLines by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    LaunchedEffect(track.key, track.isLocal, track.audioUrl) {
+        if (track.isLocal && track.audioUrl.isNotBlank()) {
+            localLyricsLoading = true
+            val raw = AudioLyricsExtractor.extractLyrics(context, Uri.parse(track.audioUrl))
+            localLyricsLines = raw?.let { RnBStarDomain.stripLrcTimestamps(it) }.orEmpty()
+            localLyricsLoading = false
+        } else {
+            localLyricsLoading = false
+            localLyricsLines = emptyList()
+        }
+    }
+
+    val displayedLyrics = if (track.isLocal) localLyricsLines else track.lyricsLines
 
     val sliderFraction = if (isDragging) {
         dragFraction
@@ -112,7 +132,7 @@ fun NowPlayingOverlay(
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    text = "RnBStar • ${track.formatLabel}",
+                    text = if (track.isLocal) "Local Music" else "RnBStar",
                     color = RnBStarColors.TextSecondary,
                     fontSize = 12.sp
                 )
@@ -122,12 +142,14 @@ fun NowPlayingOverlay(
                 contentDescription = "Open Up Next queue",
                 onClick = onShowQueue
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            TactileIconButton(
-                icon = Icons.Rounded.Download,
-                contentDescription = "Free download",
-                onClick = { onOpenDownload(track.releaseId, track.trackIndex) }
-            )
+            if (!track.isLocal && track.releaseId.isNotBlank()) {
+                Spacer(modifier = Modifier.width(8.dp))
+                TactileIconButton(
+                    icon = Icons.Rounded.Download,
+                    contentDescription = "Free download",
+                    onClick = { onOpenDownload(track.releaseId, track.trackIndex) }
+                )
+            }
         }
 
         // Scrollable Lyrics Card
@@ -141,43 +163,54 @@ fun NowPlayingOverlay(
                 .border(1.dp, RnBStarColors.Border, RoundedCornerShape(14.dp))
                 .padding(horizontal = 18.dp, vertical = 16.dp)
         ) {
-            if (track.lyricsLines.isNotEmpty()) {
-                val scrollState = rememberScrollState()
-                LaunchedEffect(track.key) { scrollState.scrollTo(0) }
-                Text(
-                    text = track.lyricsLines.joinToString("\n"),
-                    color = RnBStarColors.TextPrimary,
-                    fontSize = 15.sp,
-                    lineHeight = 24.sp,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(scrollState)
-                )
-            } else {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.align(Alignment.Center)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lyrics,
-                        contentDescription = null,
-                        tint = RnBStarColors.TextMuted,
-                        modifier = Modifier.size(32.dp)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
+            when {
+                localLyricsLoading -> {
                     Text(
-                        text = "No tagged lyrics found",
-                        color = RnBStarColors.TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Embedded lyrics appear here automatically when available.",
+                        text = "Reading embedded lyrics...",
                         color = RnBStarColors.TextSecondary,
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center
+                        fontSize = 13.sp,
+                        modifier = Modifier.align(Alignment.Center)
                     )
+                }
+                displayedLyrics.isNotEmpty() -> {
+                    val scrollState = rememberScrollState()
+                    LaunchedEffect(track.key) { scrollState.scrollTo(0) }
+                    Text(
+                        text = displayedLyrics.joinToString("\n"),
+                        color = RnBStarColors.TextPrimary,
+                        fontSize = 15.sp,
+                        lineHeight = 24.sp,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(scrollState)
+                    )
+                }
+                else -> {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.align(Alignment.Center)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lyrics,
+                            contentDescription = null,
+                            tint = RnBStarColors.TextMuted,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "No tagged lyrics found",
+                            color = RnBStarColors.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Embedded lyrics appear here automatically when available.",
+                            color = RnBStarColors.TextSecondary,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         }

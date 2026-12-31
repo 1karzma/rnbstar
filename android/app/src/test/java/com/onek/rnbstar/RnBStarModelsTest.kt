@@ -1,9 +1,11 @@
 package com.onek.rnbstar
 
 import com.onek.rnbstar.data.AudioFormat
+import com.onek.rnbstar.data.FlatTrackItem
+import com.onek.rnbstar.data.MusicSourceFilter
 import com.onek.rnbstar.data.RnBStarDomain
 import com.onek.rnbstar.data.RnBStarJsonCodec
-import com.onek.rnbstar.data.TypeFilter
+import com.onek.rnbstar.data.TrackSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,13 +45,11 @@ class RnBStarModelsTest {
               "type": "Single",
               "genre": "R&B",
               "year": 2026,
-              "coverKey": "covers/mv.jpg",
-              "coverUrl": "https://rnbstar-api.1archarisma.workers.dev/media/covers/mv.jpg",
+              "coverKey": "",
+              "coverUrl": "",
               "status": "published",
               "downloads": {
-                "flac": "https://example.com/mv.flac?download=1",
-                "wav": "",
-                "mp3": "https://example.com/mv.mp3?download=1"
+                "flac": "https://example.com/mv.flac?download=1"
               },
               "tracks": [
                 {
@@ -58,11 +58,9 @@ class RnBStarModelsTest {
                   "title": "Midnight Velvet",
                   "duration": 215,
                   "format": "FLAC",
-                  "audioUrl": "https://example.com/mv.mp3",
+                  "audioUrl": "https://example.com/mv.flac",
                   "downloads": {
-                    "flac": "https://example.com/mv.flac?download=1",
-                    "wav": "",
-                    "mp3": "https://example.com/mv.mp3?download=1"
+                    "flac": "https://example.com/mv.flac?download=1"
                   },
                   "lyrics": "[00:12.50] Late night driving\n[00:16.00] City lights fading\n\n[01:02.00][01:05.00] Hold me close"
                 }
@@ -84,8 +82,8 @@ class RnBStarModelsTest {
                   "trackNumber": 1,
                   "title": "Intro Rain",
                   "duration": 95,
-                  "format": "",
-                  "audioUrl": "https://example.com/intro.wav",
+                  "format": "FLAC",
+                  "audioUrl": "https://example.com/intro.flac",
                   "downloads": {},
                   "lyrics": ""
                 },
@@ -94,8 +92,8 @@ class RnBStarModelsTest {
                   "trackNumber": 2,
                   "title": "Slow Glow",
                   "duration": 185,
-                  "format": "MP3",
-                  "audioUrl": "https://example.com/glow.mp3",
+                  "format": "FLAC",
+                  "audioUrl": "https://example.com/glow.flac",
                   "downloads": {},
                   "lyrics": "Golden skies tonight"
                 }
@@ -118,31 +116,48 @@ class RnBStarModelsTest {
             listOf("Late night driving", "City lights fading", "Hold me close"),
             lines
         )
+        assertEquals(
+            listOf("Line one", "Line two"),
+            RnBStarDomain.stripLrcTimestamps("[00:01.00] Line one\n\n[00:05.25] Line two")
+        )
     }
 
     @Test
-    fun flattensAndFiltersTracksAndReleases() {
+    fun filtersOnlineAndLocalTracksBySourceAndQuery() {
         val catalog = RnBStarJsonCodec.decodeCatalog(sampleCatalogJson)
-        val flat = RnBStarDomain.flattenTracks(catalog.artists, catalog.releases)
-        assertEquals(3, flat.size)
-        assertEquals("FLAC", flat[0].formatLabel)
-        assertEquals("FLAC", flat[1].formatLabel)
-        assertEquals("FLAC", flat[2].formatLabel)
+        val online = RnBStarDomain.flattenTracks(catalog.artists, catalog.releases)
+        val local = listOf(
+            FlatTrackItem(
+                key = "local_ms_1",
+                releaseId = "",
+                trackIndex = 0,
+                title = "Phone Demo",
+                artistId = "",
+                artistName = "Local Music",
+                type = "Local",
+                genre = "",
+                durationSec = 140,
+                formatLabel = "FLAC",
+                audioUrl = "content://media/external/audio/media/1",
+                coverUrl = "",
+                lyricsLines = emptyList(),
+                source = TrackSource.LOCAL
+            )
+        )
+        val combined = online + local
+        assertEquals(4, combined.size)
+        assertTrue(combined.all { it.formatLabel == "FLAC" })
 
-        val onlySingles = RnBStarDomain.filterTracks(flat, TypeFilter.SINGLE, null, "")
-        assertEquals(1, onlySingles.size)
-        assertEquals("Midnight Velvet", onlySingles[0].title)
+        assertEquals(4, RnBStarDomain.filterTracks(combined, MusicSourceFilter.ALL, "").size)
+        assertEquals(3, RnBStarDomain.filterTracks(combined, MusicSourceFilter.RNBSTAR, "").size)
+        val onlyLocal = RnBStarDomain.filterTracks(combined, MusicSourceFilter.LOCAL, "")
+        assertEquals(1, onlyLocal.size)
+        assertEquals("Phone Demo", onlyLocal[0].title)
+        assertTrue(onlyLocal[0].isLocal)
 
-        val byArtist = RnBStarDomain.filterTracks(flat, TypeFilter.ALL, "kaidon-2", "")
-        assertEquals(2, byArtist.size)
-
-        val byQuery = RnBStarDomain.filterTracks(flat, TypeFilter.ALL, null, "slow")
+        val byQuery = RnBStarDomain.filterTracks(combined, MusicSourceFilter.ALL, "slow")
         assertEquals(1, byQuery.size)
         assertEquals("Slow Glow", byQuery[0].title)
-
-        val relAlbums = RnBStarDomain.filterReleases(catalog.releases, catalog.artists, TypeFilter.ALBUM, "horizon")
-        assertEquals(1, relAlbums.size)
-        assertEquals("Blue Horizon", relAlbums[0].title)
     }
 
     @Test
@@ -173,7 +188,7 @@ class RnBStarModelsTest {
             RnBStarDomain.resolveDownloadUrl(single, track, AudioFormat.FLAC)
         )
         assertEquals(
-            "https://example.com/intro.wav",
+            "https://example.com/intro.flac",
             RnBStarDomain.resolveDownloadUrl(catalog.releases[1], albumTrack, AudioFormat.FLAC)
         )
         assertEquals(

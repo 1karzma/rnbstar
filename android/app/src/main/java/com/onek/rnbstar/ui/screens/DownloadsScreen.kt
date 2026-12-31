@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.onek.rnbstar.data.DownloadHistoryEntry
 import com.onek.rnbstar.data.RnBStarDomain
 import com.onek.rnbstar.ui.components.AsyncArtworkBox
 import com.onek.rnbstar.ui.theme.RnBStarColors
@@ -39,7 +40,7 @@ import com.onek.rnbstar.viewmodel.RnBStarUiState
 fun DownloadsScreen(
     state: RnBStarUiState,
     onClearHistory: () -> Unit,
-    onOpenRelease: (String) -> Unit,
+    onPlayEntry: (DownloadHistoryEntry) -> Unit,
     onOpenDownload: (String) -> Unit,
     onBrowseMusic: () -> Unit,
     modifier: Modifier = Modifier
@@ -58,7 +59,7 @@ fun DownloadsScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Text(
-                text = "Download History",
+                text = "Downloads",
                 color = RnBStarColors.TextPrimary,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -142,28 +143,18 @@ fun DownloadsScreen(
                             .clip(RoundedCornerShape(12.dp))
                             .background(RnBStarColors.Surface)
                             .border(1.dp, RnBStarColors.Border, RoundedCornerShape(12.dp))
+                            .clickable { onPlayEntry(entry) }
                             .padding(12.dp)
                     ) {
                         AsyncArtworkBox(
-                            coverUrl = release?.coverUrl.orEmpty(),
                             lyricsLines = lyrics,
-                            contentDescription = title,
                             compact = true,
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(enabled = release != null) {
-                                    release?.let { onOpenRelease(it.id) }
-                                }
                         )
                         Spacer(modifier = Modifier.width(12.dp))
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable(enabled = release != null) {
-                                    release?.let { onOpenRelease(it.id) }
-                                }
-                        ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = title,
                                 color = RnBStarColors.TextPrimary,
@@ -173,34 +164,18 @@ fun DownloadsScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(3.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(RnBStarColors.TabActiveFill)
-                                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                                ) {
-                                    Text(
-                                        text = entry.format,
-                                        color = RnBStarColors.Accent,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (artistName.isNotBlank()) {
-                                        "$artistName • ${entry.downloadedAt}"
-                                    } else {
-                                        entry.downloadedAt
-                                    },
-                                    color = RnBStarColors.TextSecondary,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = TextStyle(fontSize = 11.sp).tabular()
-                                )
-                            }
+                            Text(
+                                text = if (artistName.isNotBlank()) {
+                                    "$artistName • ${entry.downloadedAt}"
+                                } else {
+                                    entry.downloadedAt
+                                },
+                                color = RnBStarColors.TextSecondary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(fontSize = 11.sp).tabular()
+                            )
                         }
                         if (release != null) {
                             Spacer(modifier = Modifier.width(8.dp))

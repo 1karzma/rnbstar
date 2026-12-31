@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0C0E12" />
   <title>RnBStar — Free Independent R&amp;B &amp; Neo-Soul Streaming &amp; Downloads</title>
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=7" />
 </head>
 <body class="no-player">
   <div class="app-shell">
@@ -31,6 +31,7 @@
 
     <!-- Dynamic Single-Page View Container -->
     <main id="app-view" class="main-content" role="main" aria-live="polite"></main>
+    <input type="file" id="local-music-input" accept="audio/*" multiple hidden />
 
     <!-- Persistent Floating Mini-Player Bar (1K Browser Mobile MusicMiniPlayerBar Style) -->
     <aside class="mini-player-dock" id="mini-player" role="region" aria-label="Audio mini player" hidden>
@@ -217,43 +218,13 @@
           </svg>
           <span>Music</span>
         </button>
-        <button type="button" class="drawer-nav-item" data-nav="artists">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="9.5" cy="7.5" r="3.5"></circle>
-            <path d="M3.5 19.5c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"></path>
-            <path d="M17.5 11.5v5.2a1.8 1.8 0 1 1-1.2-1.7"></path>
-            <path d="M17.5 11.5l3-0.8"></path>
-          </svg>
-          <span>Artists</span>
-        </button>
-        <button type="button" class="drawer-nav-item" data-nav="catalog">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9"></circle>
-            <circle cx="12" cy="12" r="2.6"></circle>
-            <path d="M12 6.5a5.5 5.5 0 0 1 5.5 5.5"></path>
-          </svg>
-          <span>Singles &amp; Albums</span>
-        </button>
-      </div>
-
-      <div class="drawer-divider"></div>
-
-      <div class="drawer-section">
-        <div class="drawer-section-label">YOUR LIBRARY</div>
-        <button type="button" class="drawer-nav-item" data-nav="saved">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4.2L5 20V5a1 1 0 0 1 1-1z"></path>
-          </svg>
-          <span>Saved Releases</span>
-          <span class="drawer-count num" id="drawer-saved-count"></span>
-        </button>
         <button type="button" class="drawer-nav-item" data-nav="downloads">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 4v11"></path>
             <polyline points="7.5,11 12,15.5 16.5,11"></polyline>
             <path d="M5 19h14"></path>
           </svg>
-          <span>Download History</span>
+          <span>Downloads</span>
           <span class="drawer-count num" id="drawer-downloads-count"></span>
         </button>
       </div>
@@ -328,6 +299,6 @@
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

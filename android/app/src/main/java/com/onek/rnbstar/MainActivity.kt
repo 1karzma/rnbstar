@@ -26,13 +26,10 @@ import com.onek.rnbstar.ui.components.QueueDialog
 import com.onek.rnbstar.ui.components.RnBStarNavDrawer
 import com.onek.rnbstar.ui.components.RnBStarToast
 import com.onek.rnbstar.ui.components.RnBStarTopBar
-import com.onek.rnbstar.ui.screens.ArtistsScreen
-import com.onek.rnbstar.ui.screens.CatalogScreen
 import com.onek.rnbstar.ui.screens.DownloadsScreen
 import com.onek.rnbstar.ui.screens.MusicHomeScreen
 import com.onek.rnbstar.ui.screens.NowPlayingOverlay
 import com.onek.rnbstar.ui.screens.ReleaseDetailScreen
-import com.onek.rnbstar.ui.screens.SavedScreen
 import com.onek.rnbstar.ui.theme.RnBStarColors
 import com.onek.rnbstar.ui.theme.RnBStarTheme
 import com.onek.rnbstar.viewmodel.RnBStarViewModel
@@ -98,54 +95,24 @@ class MainActivity : ComponentActivity() {
                                 RnBView.DISCOVER -> MusicHomeScreen(
                                     state = state,
                                     playback = playback,
-                                    onFilterChange = viewModel::setHomeFilter,
+                                    onFilterChange = viewModel::setMusicFilter,
                                     onToggleSearch = viewModel::toggleSearch,
                                     onSearchChange = viewModel::setGlobalSearch,
-                                    onClearArtistFilter = viewModel::clearArtistFilter,
                                     onResetFilters = viewModel::resetDiscoverFilters,
                                     onRetry = viewModel::manualRefreshCatalog,
+                                    onPermissionResult = viewModel::onAudioPermissionResult,
                                     onPlayTrack = viewModel::playFlatTrack,
                                     onShufflePlay = viewModel::shufflePlay,
                                     onOpenRelease = viewModel::openReleaseDetail,
                                     onOpenDownload = { relId, trackIdx ->
                                         viewModel.downloadRelease(relId, trackIdx)
-                                    },
-                                    onToggleSave = viewModel::toggleSaveRelease
-                                )
-
-                                RnBView.ARTISTS -> ArtistsScreen(
-                                    state = state,
-                                    onSearchChange = viewModel::setArtistSearch,
-                                    onSelectArtist = viewModel::selectArtistFilter
-                                )
-
-                                RnBView.CATALOG -> CatalogScreen(
-                                    state = state,
-                                    onFilterChange = viewModel::setCatalogFilter,
-                                    onToggleSearch = viewModel::toggleSearch,
-                                    onSearchChange = viewModel::setGlobalSearch,
-                                    onOpenRelease = viewModel::openReleaseDetail,
-                                    onFilterArtist = viewModel::selectArtistFilter,
-                                    onToggleSave = viewModel::toggleSaveRelease,
-                                    onOpenDownload = { relId -> viewModel.downloadRelease(relId) }
-                                )
-
-                                RnBView.SAVED -> SavedScreen(
-                                    state = state,
-                                    onFilterChange = viewModel::setSavedFilter,
-                                    onToggleSearch = viewModel::toggleSearch,
-                                    onSearchChange = viewModel::setGlobalSearch,
-                                    onOpenRelease = viewModel::openReleaseDetail,
-                                    onFilterArtist = viewModel::selectArtistFilter,
-                                    onToggleSave = viewModel::toggleSaveRelease,
-                                    onOpenDownload = { relId -> viewModel.downloadRelease(relId) },
-                                    onBackToMusic = { viewModel.navigateTo(RnBView.DISCOVER) }
+                                    }
                                 )
 
                                 RnBView.DOWNLOADS -> DownloadsScreen(
                                     state = state,
                                     onClearHistory = viewModel::clearDownloadHistory,
-                                    onOpenRelease = viewModel::openReleaseDetail,
+                                    onPlayEntry = viewModel::playDownloadedEntry,
                                     onOpenDownload = { relId -> viewModel.downloadRelease(relId) },
                                     onBrowseMusic = { viewModel.navigateTo(RnBView.DISCOVER) }
                                 )
@@ -154,11 +121,9 @@ class MainActivity : ComponentActivity() {
                                     state = state,
                                     playback = playback,
                                     onBack = viewModel::navigateBackFromDetail,
-                                    onFilterArtist = viewModel::selectArtistFilter,
                                     onPlayRelease = viewModel::playRelease,
                                     onTogglePlayPause = viewModel::togglePlayPause,
                                     onScrub = viewModel::scrubRelease,
-                                    onToggleSave = viewModel::toggleSaveRelease,
                                     onOpenDownload = { relId, trackIdx ->
                                         viewModel.downloadRelease(relId, trackIdx)
                                     },
@@ -181,7 +146,6 @@ class MainActivity : ComponentActivity() {
                     if (state.drawerOpen) {
                         RnBStarNavDrawer(
                             activeView = state.activeView,
-                            savedCount = state.getSavedValidCount(),
                             downloadsCount = state.downloadHistory.size,
                             onNavigate = viewModel::navigateTo,
                             onHomeReset = viewModel::goHome,
