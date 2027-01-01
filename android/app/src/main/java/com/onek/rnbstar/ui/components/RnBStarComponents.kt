@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.MailOutline
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -501,6 +502,12 @@ fun RnBStarNavDrawer(
                 active = activeView == RnBView.DOWNLOADS,
                 onClick = { onNavigate(RnBView.DOWNLOADS) }
             )
+            DrawerNavItem(
+                icon = Icons.Rounded.MailOutline,
+                label = "Contact",
+                active = activeView == RnBView.CONTACT,
+                onClick = { onNavigate(RnBView.CONTACT) }
+            )
 
             Spacer(modifier = Modifier.weight(1f))
 
@@ -512,7 +519,7 @@ fun RnBStarNavDrawer(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "RnBStar v1.0.3 • 100% Free Lossless FLAC",
+                text = "RnBStar v1.0.4 • 100% Free Lossless FLAC",
                 color = RnBStarColors.TextMuted,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 4.dp)

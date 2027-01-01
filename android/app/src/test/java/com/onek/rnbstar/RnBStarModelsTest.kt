@@ -5,9 +5,11 @@ import com.onek.rnbstar.data.FlatTrackItem
 import com.onek.rnbstar.data.MusicSourceFilter
 import com.onek.rnbstar.data.RnBStarDomain
 import com.onek.rnbstar.data.RnBStarJsonCodec
+import com.onek.rnbstar.data.RnBView
 import com.onek.rnbstar.data.TrackSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -195,5 +197,19 @@ class RnBStarModelsTest {
             "1KARZMA - Midnight_Velvet.flac",
             RnBStarDomain.sanitizeFilename("1KARZMA", "Midnight:Velvet", "FLAC")
         )
+    }
+
+    @Test
+    fun validatesContactInputAndIncludesContactView() {
+        assertTrue(RnBView.entries.contains(RnBView.CONTACT))
+        assertEquals(
+            "Please enter your name or @handle.",
+            RnBStarDomain.validateContactInput("   ", "Hello there")
+        )
+        assertEquals(
+            "Message must be at least 3 characters.",
+            RnBStarDomain.validateContactInput("@1K", "hi")
+        )
+        assertNull(RnBStarDomain.validateContactInput("@1K", "Requesting a track"))
     }
 }

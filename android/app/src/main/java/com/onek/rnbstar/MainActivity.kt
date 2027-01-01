@@ -26,6 +26,7 @@ import com.onek.rnbstar.ui.components.QueueDialog
 import com.onek.rnbstar.ui.components.RnBStarNavDrawer
 import com.onek.rnbstar.ui.components.RnBStarToast
 import com.onek.rnbstar.ui.components.RnBStarTopBar
+import com.onek.rnbstar.ui.screens.ContactScreen
 import com.onek.rnbstar.ui.screens.DownloadsScreen
 import com.onek.rnbstar.ui.screens.MusicHomeScreen
 import com.onek.rnbstar.ui.screens.NowPlayingOverlay
@@ -115,6 +116,12 @@ class MainActivity : ComponentActivity() {
                                     onPlayEntry = viewModel::playDownloadedEntry,
                                     onOpenDownload = { relId -> viewModel.downloadRelease(relId) },
                                     onBrowseMusic = { viewModel.navigateTo(RnBView.DISCOVER) }
+                                )
+
+                                RnBView.CONTACT -> ContactScreen(
+                                    state = state,
+                                    onSubmit = viewModel::submitContactMessage,
+                                    onClearSent = viewModel::clearContactSent
                                 )
 
                                 RnBView.DETAIL -> ReleaseDetailScreen(

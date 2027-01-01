@@ -12,6 +12,7 @@ import kotlin.math.sin
 enum class RnBView {
     DISCOVER,
     DOWNLOADS,
+    CONTACT,
     DETAIL
 }
 
@@ -403,5 +404,15 @@ object RnBStarDomain {
             .ifBlank { "rnbstar-track" }
         val safeExt = ext.trim().trimStart('.').lowercase().ifBlank { "mp3" }
         return "$cleaned.$safeExt"
+    }
+
+    fun validateContactInput(sender: String, message: String): String? {
+        if (sender.trim().isEmpty()) {
+            return "Please enter your name or @handle."
+        }
+        if (message.trim().length < 3) {
+            return "Message must be at least 3 characters."
+        }
+        return null
     }
 }

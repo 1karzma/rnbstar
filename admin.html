@@ -192,6 +192,19 @@
       color: var(--text);
       border: 1px solid rgba(110, 164, 216, 0.45);
     }
+    .nav-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 1px 6px;
+      margin-left: 5px;
+      line-height: 1.25;
+    }
 
     /* Main Container */
     .studio-main {
@@ -584,6 +597,7 @@
         <nav class="nav-tabs" aria-label="Admin sections">
           <button type="button" class="nav-tab active" data-tab="catalog">Catalog</button>
           <button type="button" class="nav-tab" data-tab="artists">Artists</button>
+          <button type="button" class="nav-tab" data-tab="messages">Messages <span class="nav-badge num hidden" id="messages-unread-badge">0</span></button>
         </nav>
       </div>
       <div class="topbar-right">
@@ -692,6 +706,44 @@
           </div>
         </div>
       </section>
+
+      <!-- Messages Tab -->
+      <section id="tab-messages" class="panel hidden">
+        <div class="panel-head">
+          <h2 class="panel-title">Contact Messages</h2>
+          <span class="rel-sub num" id="messages-count-label">0 messages</span>
+        </div>
+        <div class="panel-toolbar">
+          <div class="filter-chips" id="message-filter-chips">
+            <button type="button" class="chip active" data-msg-filter="all">All</button>
+            <button type="button" class="chip" data-msg-filter="new">New</button>
+            <button type="button" class="chip" data-msg-filter="read">Read</button>
+            <button type="button" class="chip" data-msg-filter="resolved">Resolved</button>
+          </div>
+          <input
+            type="search"
+            id="messages-search"
+            class="input toolbar-search"
+            placeholder="Search sender, contact, message..."
+          />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>From</th>
+                <th>Contact</th>
+                <th>Message</th>
+                <th>Source</th>
+                <th>Date</th>
+                <th>Status</th>
+                <th style="text-align:right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="messages-tbody"></tbody>
+          </table>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -777,6 +829,10 @@
         artists: [],
         releases: [],
         stats: { published: 0, drafts: 0, totalTracks: 0, artists: 0 },
+        messages: [],
+        messagesSummary: { total: 0, unread: 0, resolved: 0 },
+        messageFilter: 'all',
+        messageSearch: '',
         activeTab: 'catalog',
         statusFilter: 'all',
         search: '',
@@ -857,7 +913,10 @@
       }
 
       async function loadAdminCatalog() {
-        const data = await apiFetch('/api/admin/catalog');
+        const [data, msgData] = await Promise.all([
+          apiFetch('/api/admin/catalog'),
+          apiFetch('/api/admin/messages'),
+        ]);
         state.artists = data.artists || [];
         state.releases = data.releases || [];
         state.stats = data.stats || {
@@ -865,6 +924,12 @@
           drafts: 0,
           totalTracks: 0,
           artists: state.artists.length,
+        };
+        state.messages = msgData.messages || [];
+        state.messagesSummary = msgData.summary || {
+          total: state.messages.length,
+          unread: state.messages.filter((m) => m.status === 'new').length,
+          resolved: state.messages.filter((m) => m.status === 'resolved').length,
         };
         renderAll();
       }
@@ -959,10 +1024,78 @@
           .join('');
       }
 
+      function formatDateShort(raw) {
+        if (!raw) return '—';
+        const normalized = String(raw).includes('T') ? raw : `${String(raw).replace(' ', 'T')}Z`;
+        const d = new Date(normalized);
+        if (Number.isNaN(d.getTime())) return String(raw);
+        return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+      }
+
+      function renderMessagesTable() {
+        const unreadCount = state.messagesSummary.unread ?? state.messages.filter((m) => m.status === 'new').length;
+        const badge = $('messages-unread-badge');
+        if (badge) {
+          badge.textContent = String(unreadCount);
+          badge.classList.toggle('hidden', unreadCount <= 0);
+        }
+
+        const q = state.messageSearch.trim().toLowerCase();
+        const filtered = state.messages.filter((m) => {
+          if (state.messageFilter !== 'all' && m.status !== state.messageFilter) return false;
+          if (!q) return true;
+          return `${m.sender} ${m.contact} ${m.message} ${m.source}`.toLowerCase().includes(q);
+        });
+
+        $('messages-count-label').textContent = `${filtered.length} message${filtered.length === 1 ? '' : 's'}`;
+        const tbody = $('messages-tbody');
+        if (!tbody) return;
+
+        if (!filtered.length) {
+          tbody.innerHTML = `<tr><td colspan="7"><div class="empty-box">${state.messages.length ? 'No matching messages.' : 'No contact messages yet.'}</div></td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = filtered
+          .map((m) => {
+            const statusClass =
+              m.status === 'new' ? 'badge-draft' : m.status === 'resolved' ? 'badge-live' : '';
+            const statusLabel =
+              m.status === 'new' ? 'New' : m.status === 'resolved' ? 'Resolved' : 'Read';
+            const statusBadge = statusClass
+              ? `<span class="badge ${statusClass}">${statusLabel}</span>`
+              : `<span class="badge-fmt">${statusLabel}</span>`;
+            const sourceLabel = m.source === 'android' ? 'Android' : 'Web';
+            return `
+              <tr>
+                <td style="font-weight:600;white-space:nowrap">${escapeHtml(m.sender || '—')}</td>
+                <td style="color:var(--text-secondary);white-space:nowrap">${escapeHtml(m.contact || '—')}</td>
+                <td style="min-width:220px;max-width:420px;white-space:pre-wrap;word-break:break-word">${escapeHtml(m.message)}</td>
+                <td><span class="badge-fmt">${sourceLabel}</span></td>
+                <td class="num" style="white-space:nowrap;font-size:0.82rem;color:var(--text-secondary)">${escapeHtml(formatDateShort(m.created_at))}</td>
+                <td>${statusBadge}</td>
+                <td>
+                  <div class="row-actions">
+                    ${m.status === 'new' ? `<button type="button" class="btn btn-ghost btn-sm" data-msg-status="read" data-msg-id="${escapeHtml(m.id)}">Mark Read</button>` : ''}
+                    ${
+                      m.status !== 'resolved'
+                        ? `<button type="button" class="btn btn-primary btn-sm" data-msg-status="resolved" data-msg-id="${escapeHtml(m.id)}">Resolve</button>`
+                        : `<button type="button" class="btn btn-ghost btn-sm" data-msg-status="read" data-msg-id="${escapeHtml(m.id)}">Reopen</button>`
+                    }
+                    <button type="button" class="btn btn-danger btn-sm" data-msg-delete="${escapeHtml(m.id)}">Delete</button>
+                  </div>
+                </td>
+              </tr>
+            `;
+          })
+          .join('');
+      }
+
       function renderAll() {
         renderKPIs();
         renderCatalogTable();
         renderArtistsTable();
+        renderMessagesTable();
       }
 
       /* Release Editor Drawer */
@@ -1097,6 +1230,7 @@
         });
         $('tab-catalog').classList.toggle('hidden', tab !== 'catalog');
         $('tab-artists').classList.toggle('hidden', tab !== 'artists');
+        $('tab-messages').classList.toggle('hidden', tab !== 'messages');
       }
 
       /* Events */
@@ -1370,6 +1504,56 @@
           toast(`Deleted "${artist.name}"`);
         } catch (err) {
           toast(err.message);
+        }
+      });
+
+      $('message-filter-chips').addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-msg-filter]');
+        if (!chip) return;
+        state.messageFilter = chip.dataset.msgFilter;
+        document.querySelectorAll('#message-filter-chips .chip').forEach((c) => {
+          c.classList.toggle('active', c.dataset.msgFilter === state.messageFilter);
+        });
+        renderMessagesTable();
+      });
+
+      $('messages-search').addEventListener('input', (e) => {
+        state.messageSearch = e.target.value;
+        renderMessagesTable();
+      });
+
+      $('messages-tbody').addEventListener('click', async (e) => {
+        const statusBtn = e.target.closest('[data-msg-status]');
+        if (statusBtn) {
+          const id = statusBtn.dataset.msgId;
+          const nextStatus = statusBtn.dataset.msgStatus;
+          statusBtn.disabled = true;
+          try {
+            await apiFetch(`/api/admin/messages/${encodeURIComponent(id)}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ status: nextStatus }),
+            });
+            await loadAdminCatalog();
+            toast(`Message marked ${nextStatus}`);
+          } catch (err) {
+            toast(err.message);
+          } finally {
+            statusBtn.disabled = false;
+          }
+          return;
+        }
+
+        const delBtn = e.target.closest('[data-msg-delete]');
+        if (delBtn) {
+          const id = delBtn.dataset.msgDelete;
+          if (!confirm('Delete this contact message?')) return;
+          try {
+            await apiFetch(`/api/admin/messages/${encodeURIComponent(id)}`, { method: 'DELETE' });
+            await loadAdminCatalog();
+            toast('Message deleted');
+          } catch (err) {
+            toast(err.message);
+          }
         }
       });
 

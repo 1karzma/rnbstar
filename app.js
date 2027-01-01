@@ -28,7 +28,7 @@
   const persisted = loadPersisted();
 
   const state = {
-    view: 'discover', // discover | downloads | detail
+    view: 'discover', // discover | downloads | contact | detail
     previousView: 'discover',
     selectedReleaseId: null,
     homeFilter: 'all', // 'all' | 'online' | 'local'
@@ -38,6 +38,11 @@
     user: persisted?.user || null,
     showNowPlaying: false,
     showQueueModal: false,
+    contactSender: persisted?.user?.handle || '',
+    contactInfo: '',
+    contactMessage: '',
+    contactSending: false,
+    contactSent: false,
   };
 
   function persistState() {
@@ -1024,6 +1029,65 @@
     `;
   }
 
+  function renderContactView() {
+    return `
+      <div class="page-header">
+        <div class="page-header-row">
+          <div>
+            <h1 class="page-title">Contact</h1>
+            <p class="page-subtitle">Request a song, submit your music, report an issue, or send us a note.</p>
+          </div>
+        </div>
+      </div>
+      ${
+        state.contactSent
+          ? '<div class="contact-success" role="status">Message sent. Thanks for reaching out!</div>'
+          : ''
+      }
+      <section class="contact-card" aria-label="Contact form">
+        <form id="contact-form" class="contact-form" novalidate>
+          <div class="contact-field">
+            <label class="field-label" for="contact-sender">Your name or @handle</label>
+            <input
+              type="text"
+              id="contact-sender"
+              class="text-input"
+              maxlength="80"
+              placeholder="@YourHandle"
+              value="${escapeHtml(state.contactSender)}"
+              required
+            />
+          </div>
+          <div class="contact-field">
+            <label class="field-label" for="contact-info">Email or WhatsApp (optional)</label>
+            <input
+              type="text"
+              id="contact-info"
+              class="text-input"
+              maxlength="120"
+              placeholder="name@email.com or +255..."
+              value="${escapeHtml(state.contactInfo)}"
+            />
+          </div>
+          <div class="contact-field">
+            <label class="field-label" for="contact-message">Message</label>
+            <textarea
+              id="contact-message"
+              class="text-input textarea-input"
+              rows="5"
+              maxlength="1500"
+              placeholder="Request a track, submit music, report an issue, or say hello..."
+              required
+            >${escapeHtml(state.contactMessage)}</textarea>
+          </div>
+          <button type="submit" class="btn-primary-full" id="contact-submit-btn" ${state.contactSending ? 'disabled' : ''}>
+            ${state.contactSending ? 'Sending...' : 'Send Message'}
+          </button>
+        </form>
+      </section>
+    `;
+  }
+
   function renderCurrentView() {
     const container = document.getElementById('app-view');
     let html = '';
@@ -1031,6 +1095,9 @@
     switch (state.view) {
       case 'downloads':
         html = renderDownloadsView();
+        break;
+      case 'contact':
+        html = renderContactView();
         break;
       case 'detail':
         html = renderDetailView();
@@ -1052,11 +1119,64 @@
     } else {
       state.selectedReleaseId = null;
     }
+    if (viewName === 'contact') {
+      if (!state.contactSender && state.user?.handle) {
+        state.contactSender = state.user.handle;
+      }
+      state.contactSent = false;
+    }
     if (!state.globalSearch.trim()) state.searchOpen = false;
-    state.view = viewName === 'downloads' || viewName === 'detail' ? viewName : 'discover';
+    state.view = ['discover', 'downloads', 'contact', 'detail'].includes(viewName) ? viewName : 'discover';
     closeDrawer();
     renderCurrentView();
     window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  async function submitContactForm() {
+    if (state.contactSending) return;
+    const sender = state.contactSender.trim();
+    const contact = state.contactInfo.trim();
+    const message = state.contactMessage.trim();
+
+    if (!sender) {
+      showToast('Please enter your name or @handle.');
+      return;
+    }
+    if (message.length < 3) {
+      showToast('Message must be at least 3 characters.');
+      return;
+    }
+
+    state.contactSending = true;
+    state.contactSent = false;
+    renderCurrentView();
+
+    try {
+      const res = await fetch(`${API_BASE.replace(/\/+$/, '')}/api/contact`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sender,
+          contact,
+          message,
+          source: 'web',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to send message (${res.status})`);
+      }
+      state.contactMessage = '';
+      state.contactSent = true;
+      showToast('Message sent!');
+    } catch (err) {
+      showToast(err?.message || 'Could not send message. Try again.');
+    } finally {
+      state.contactSending = false;
+      if (state.view === 'contact') {
+        renderCurrentView();
+      }
+    }
   }
 
   function openDrawer() {
@@ -1298,6 +1418,28 @@
         const clearBtn = document.getElementById('global-search-clear');
         if (clearBtn) clearBtn.hidden = !state.globalSearch;
         updateActiveViewResults();
+        return;
+      }
+      if (e.target.id === 'contact-sender') {
+        state.contactSender = e.target.value;
+        state.contactSent = false;
+        return;
+      }
+      if (e.target.id === 'contact-info') {
+        state.contactInfo = e.target.value;
+        state.contactSent = false;
+        return;
+      }
+      if (e.target.id === 'contact-message') {
+        state.contactMessage = e.target.value;
+        state.contactSent = false;
+      }
+    });
+
+    appViewEl.addEventListener('submit', (e) => {
+      if (e.target.id === 'contact-form') {
+        e.preventDefault();
+        submitContactForm();
       }
     });
 
@@ -1461,7 +1603,9 @@
       catalogError = err?.message || 'Failed to reach catalog API';
     } finally {
       catalogLoading = false;
-      renderCurrentView();
+      if (state.view !== 'contact') {
+        renderCurrentView();
+      }
     }
   }
 

@@ -65,7 +65,8 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
   color-scheme: dark;
@@ -1698,6 +1699,12 @@ body.no-player .toast-container {
   background: var(--accent-hover);
 }
 
+.btn-primary:disabled,
+.btn-primary-full:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .btn-primary-full {
   width: 100%;
 }
@@ -1891,6 +1898,55 @@ body.no-player .toast-container {
   margin: 0 0 18px;
   font-size: 0.86rem;
   color: var(--text-secondary);
+}
+
+/* ==========================================================================
+   Contact View
+   ========================================================================== */
+
+.contact-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+}
+
+.contact-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.contact-field {
+  display: flex;
+  flex-direction: column;
+}
+
+.contact-field .text-input {
+  background: var(--bg);
+}
+
+.contact-field .text-input:focus {
+  background: var(--bg);
+  border-color: var(--accent);
+}
+
+.textarea-input {
+  min-height: 120px;
+  resize: vertical;
+  line-height: 1.5;
+  padding: 11px 14px;
+}
+
+.contact-success {
+  margin-bottom: 12px;
+  padding: 11px 14px;
+  border-radius: var(--radius-control);
+  background: rgba(62, 207, 142, 0.14);
+  border: 1px solid rgba(62, 207, 142, 0.35);
+  color: var(--green);
+  font-size: 0.86rem;
+  font-weight: 500;
 }
 
 /* ==========================================================================

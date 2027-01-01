@@ -48,6 +48,8 @@ data class RnBStarUiState(
     val drawerOpen: Boolean = false,
     val nowPlayingOpen: Boolean = false,
     val queueOpen: Boolean = false,
+    val contactSending: Boolean = false,
+    val contactSent: Boolean = false,
     val toastMessage: String? = null
 ) {
     val onlineTracks: List<FlatTrackItem>
@@ -183,8 +185,41 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
                 activeView = view,
                 selectedReleaseId = if (view == RnBView.DETAIL) it.selectedReleaseId else null,
                 drawerOpen = false,
-                searchOpen = if (it.globalSearch.isBlank()) false else it.searchOpen
+                searchOpen = if (it.globalSearch.isBlank()) false else it.searchOpen,
+                contactSent = if (view == RnBView.CONTACT) false else it.contactSent
             )
+        }
+    }
+
+    fun clearContactSent() {
+        _state.update { it.copy(contactSent = false) }
+    }
+
+    fun submitContactMessage(
+        sender: String,
+        contact: String,
+        message: String,
+        onSuccess: () -> Unit
+    ) {
+        if (_state.value.contactSending) return
+        val validationError = RnBStarDomain.validateContactInput(sender, message)
+        if (validationError != null) {
+            showToast(validationError)
+            return
+        }
+
+        viewModelScope.launch {
+            _state.update { it.copy(contactSending = true, contactSent = false) }
+            RnBStarApiClient.submitContactMessage(sender, contact, message)
+                .onSuccess {
+                    _state.update { it.copy(contactSending = false, contactSent = true) }
+                    onSuccess()
+                    showToast("Message sent!")
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(contactSending = false) }
+                    showToast(err.message ?: "Could not send message. Try again.")
+                }
         }
     }
 

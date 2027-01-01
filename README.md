@@ -5,7 +5,7 @@ Mobile-first Bandcamp-style free R&B music streaming, local playback, and lossle
 ## Web App Features
 - **Online + Local Music Playback:** Stream published lossless FLAC tracks from RnBStar and play local audio files directly from your device via the **`All / RnBStar / Local / Search`** filter bar (`+ Local` picker).
 - **100% Free Lossless FLAC Downloads:** No cover art uploads, carts, pricing, or checkout flows — releases display lyrics previews directly and download in lossless **FLAC** only (logged to **Downloads**).
-- **Simple Navigation:** **`Music`** and **`Downloads`** in the slide-out drawer, plus a sticky bottom mini-player, full-screen Lyrics Now Playing overlay, and Release Detail view with interactive waveform scrubber.
+- **Simple Navigation:** **`Music`**, **`Downloads`**, and **`Contact`** in the slide-out drawer (messages saved to D1 and managed in Admin Studio), plus a sticky bottom mini-player, full-screen Lyrics Now Playing overlay, and Release Detail view with interactive waveform scrubber.
 
 ## Hosting & Deployment (Cloudflare Pages)
 - **Web App:** `https://rnbstar.elfumoja.com` (Cloudflare Pages fallback: `https://rnbstar.pages.dev`)
@@ -19,7 +19,7 @@ Built with Kotlin, Jetpack Compose Material 3, Media3 ExoPlayer, and OkHttp — 
 - **Features:**
   - Plays both online RnBStar FLAC streams (150 MiB disk cache, 64 MiB buffer target, network wake lock, auto-recovery) and **local device music** (`MediaStore` + app-scoped Downloads folder)
   - Embedded lyrics reader for local FLAC, MP3 (ID3v2), M4A, and OGG/Opus tracks plus online lyrics preview
-  - Clean **`Music`** + **`Downloads`** navigation drawer (offline downloaded playback when available)
+  - Clean **`Music`**, **`Downloads`**, and **`Contact`** navigation drawer (offline downloaded playback when available)
   - Full-screen Lyrics Now Playing view (strips LRC timestamps automatically) with Up Next queue
   - Interactive 48-bar waveform scrubber & album tracklists
   - Direct 1-tap `DownloadManager` lossless **FLAC** downloads

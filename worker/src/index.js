@@ -4,6 +4,7 @@
  * Public endpoints:
  *   GET  /api/health
  *   GET  /api/catalog               -> Published releases + artists with ready media URLs
+ *   POST /api/contact               -> Submit a public contact message
  *   GET  /media/*                   -> Streams audio/images from R2 (Range 206 + ?download=1)
  *
  * Admin endpoints (Header: X-Admin-Key matching env.ADMIN_SECRET):
@@ -14,9 +15,13 @@
  *   PUT    /api/admin/releases/:id  -> Update release metadata, status, and tracks
  *   DELETE /api/admin/releases/:id  -> Delete release + clean up R2 objects
  *   POST   /api/admin/upload        -> Upload lossless FLAC audio to R2
+ *   GET    /api/admin/messages      -> List contact messages + status summary
+ *   PATCH  /api/admin/messages/:id  -> Update contact message status (new/read/resolved)
+ *   DELETE /api/admin/messages/:id  -> Delete a contact message
  */
 
 const ALLOWED_EXTENSIONS = new Set(['flac']);
+const ALLOWED_MESSAGE_STATUSES = new Set(['new', 'read', 'resolved']);
 
 const CONTENT_TYPES = {
   flac: 'audio/flac',
@@ -486,6 +491,108 @@ async function deleteRelease(env, releaseId) {
   return jsonResponse({ deleted: true, id: releaseId }, 200, env);
 }
 
+async function submitContactMessage(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return errorResponse('Invalid JSON body', 400, env);
+  }
+
+  const sender = String(body?.sender ?? body?.name ?? '').trim().slice(0, 80);
+  const contact = String(body?.contact ?? '').trim().slice(0, 120);
+  const message = String(body?.message ?? '').trim().slice(0, 1500);
+  const source = String(body?.source ?? 'web').trim().toLowerCase() === 'android' ? 'android' : 'web';
+
+  if (!sender) {
+    return errorResponse('Please enter your name or @handle.', 400, env);
+  }
+  if (message.length < 3) {
+    return errorResponse('Message must be at least 3 characters.', 400, env);
+  }
+
+  const res = await env.DB.prepare(
+    `INSERT INTO contact_messages (sender, contact, message, source)
+     VALUES (?, ?, ?, ?)`
+  )
+    .bind(sender, contact, message, source)
+    .run();
+
+  return jsonResponse({ ok: true, id: res.meta?.last_row_id ?? null }, 201, env);
+}
+
+async function listContactMessages(env) {
+  const rowsRes = await env.DB.prepare(
+    `SELECT id, sender, contact, message, source, status, created_at, updated_at
+     FROM contact_messages
+     ORDER BY CASE status WHEN 'new' THEN 0 WHEN 'read' THEN 1 ELSE 2 END, created_at DESC, id DESC
+     LIMIT 300`
+  ).all();
+
+  const messages = rowsRes.results || [];
+  let unread = 0;
+  let resolved = 0;
+  for (const m of messages) {
+    if (m.status === 'new') unread += 1;
+    else if (m.status === 'resolved') resolved += 1;
+  }
+
+  return jsonResponse(
+    {
+      ok: true,
+      summary: { total: messages.length, unread, resolved },
+      messages,
+    },
+    200,
+    env
+  );
+}
+
+async function updateContactMessage(request, env, rawId) {
+  const id = Number(rawId);
+  if (!Number.isInteger(id) || id <= 0) {
+    return errorResponse('Invalid message id', 400, env);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return errorResponse('Invalid JSON body', 400, env);
+  }
+
+  const existing = await env.DB.prepare(
+    'SELECT id, status FROM contact_messages WHERE id = ?'
+  )
+    .bind(id)
+    .first();
+  if (!existing) {
+    return errorResponse('Message not found', 404, env);
+  }
+
+  const nextStatus = String(body?.status ?? '').trim().toLowerCase();
+  if (!ALLOWED_MESSAGE_STATUSES.has(nextStatus)) {
+    return errorResponse('Invalid status. Must be new, read, or resolved.', 400, env);
+  }
+
+  await env.DB.prepare(
+    "UPDATE contact_messages SET status = ?, updated_at = datetime('now') WHERE id = ?"
+  )
+    .bind(nextStatus, id)
+    .run();
+
+  return jsonResponse({ ok: true, id, status: nextStatus }, 200, env);
+}
+
+async function deleteContactMessage(env, rawId) {
+  const id = Number(rawId);
+  if (!Number.isInteger(id) || id <= 0) {
+    return errorResponse('Invalid message id', 400, env);
+  }
+  await env.DB.prepare('DELETE FROM contact_messages WHERE id = ?').bind(id).run();
+  return jsonResponse({ ok: true, deleted: true, id }, 200, env);
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -504,6 +611,10 @@ export default {
       if (request.method === 'GET' && pathname === '/api/catalog') {
         const data = await fetchCatalogData(env, origin, false);
         return jsonResponse({ artists: data.artists, releases: data.releases }, 200, env);
+      }
+
+      if (request.method === 'POST' && pathname === '/api/contact') {
+        return await submitContactMessage(request, env);
       }
 
       if ((request.method === 'GET' || request.method === 'HEAD') && pathname.startsWith('/media/')) {
@@ -546,6 +657,20 @@ export default {
         if (request.method === 'DELETE' && pathname.startsWith('/api/admin/releases/')) {
           const id = decodeURIComponent(pathname.slice('/api/admin/releases/'.length));
           return await deleteRelease(env, id);
+        }
+
+        if (request.method === 'GET' && pathname === '/api/admin/messages') {
+          return await listContactMessages(env);
+        }
+
+        if (request.method === 'PATCH' && pathname.startsWith('/api/admin/messages/')) {
+          const id = decodeURIComponent(pathname.slice('/api/admin/messages/'.length));
+          return await updateContactMessage(request, env, id);
+        }
+
+        if (request.method === 'DELETE' && pathname.startsWith('/api/admin/messages/')) {
+          const id = decodeURIComponent(pathname.slice('/api/admin/messages/'.length));
+          return await deleteContactMessage(env, id);
         }
       }
 
