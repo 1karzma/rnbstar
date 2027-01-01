@@ -41,13 +41,11 @@ object RnBStarApiClient {
 
     suspend fun submitContactMessage(
         sender: String,
-        contact: String,
         message: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = JSONObject().apply {
                 put("sender", sender.trim())
-                put("contact", contact.trim())
                 put("message", message.trim())
                 put("source", "android")
             }

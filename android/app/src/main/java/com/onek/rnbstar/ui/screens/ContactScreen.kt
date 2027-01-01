@@ -34,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.onek.rnbstar.ui.theme.RnBStarColors
@@ -43,13 +42,13 @@ import com.onek.rnbstar.viewmodel.RnBStarUiState
 @Composable
 fun ContactScreen(
     state: RnBStarUiState,
-    onSubmit: (String, String, String, () -> Unit) -> Unit,
+    onOpenAuth: () -> Unit,
+    onSubmit: (String, () -> Unit) -> Unit,
     onClearSent: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var sender by rememberSaveable { mutableStateOf("") }
-    var contact by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("") }
+    val userHandle = state.userHandle
 
     Column(
         modifier = modifier
@@ -75,164 +74,187 @@ fun ContactScreen(
             )
         }
 
-        if (state.contactSent) {
-            Box(
+        if (userHandle.isNullOrBlank()) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(RnBStarColors.Green.copy(alpha = 0.14f))
-                    .border(1.dp, RnBStarColors.Green.copy(alpha = 0.35f), RoundedCornerShape(9.dp))
-                    .padding(horizontal = 14.dp, vertical = 11.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(RnBStarColors.Surface)
+                    .border(1.dp, RnBStarColors.Border, RoundedCornerShape(12.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Message sent. Thanks for reaching out!",
-                    color = RnBStarColors.Green,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
+                    text = "Sign in to send a message",
+                    color = RnBStarColors.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(RnBStarColors.Surface)
-                .border(1.dp, RnBStarColors.Border, RoundedCornerShape(12.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            ContactTextField(
-                label = "Your name or @handle",
-                value = sender,
-                onValueChange = {
-                    sender = it.take(80)
-                    if (state.contactSent) onClearSent()
-                },
-                placeholder = "@YourHandle",
-                enabled = !state.contactSending,
-                singleLine = true
-            )
-
-            ContactTextField(
-                label = "Email or WhatsApp (optional)",
-                value = contact,
-                onValueChange = {
-                    contact = it.take(120)
-                    if (state.contactSent) onClearSent()
-                },
-                placeholder = "name@email.com or +255...",
-                enabled = !state.contactSending,
-                singleLine = true
-            )
-
-            ContactTextField(
-                label = "Message",
-                value = message,
-                onValueChange = {
-                    message = it.take(1500)
-                    if (state.contactSent) onClearSent()
-                },
-                placeholder = "Request a track, submit music, report an issue, or say hello...",
-                enabled = !state.contactSending,
-                singleLine = false,
-                minHeight = 120.dp
-            )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .alpha(if (state.contactSending) 0.65f else 1f)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(RnBStarColors.Accent)
-                    .clickable(enabled = !state.contactSending) {
-                        onSubmit(sender, contact, message) {
-                            message = ""
-                        }
-                    }
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                if (state.contactSending) {
-                    CircularProgressIndicator(
-                        color = RnBStarColors.AccentInk,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Sign in to your RnBStar account so your @handle is attached automatically.",
+                    color = RnBStarColors.TextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(RnBStarColors.Accent)
+                        .clickable(onClick = onOpenAuth)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
                     Text(
-                        text = "Sending...",
-                        color = RnBStarColors.AccentInk,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                } else {
-                    Text(
-                        text = "Send Message",
+                        text = "Sign In",
                         color = RnBStarColors.AccentInk,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
+        } else {
+            if (state.contactSent) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(RnBStarColors.Green.copy(alpha = 0.14f))
+                        .border(1.dp, RnBStarColors.Green.copy(alpha = 0.35f), RoundedCornerShape(9.dp))
+                        .padding(horizontal = 14.dp, vertical = 11.dp)
+                ) {
+                    Text(
+                        text = "Message sent. Thanks for reaching out!",
+                        color = RnBStarColors.Green,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(RnBStarColors.Surface)
+                    .border(1.dp, RnBStarColors.Border, RoundedCornerShape(12.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Your @handle",
+                        color = RnBStarColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(RnBStarColors.Bg)
+                            .border(1.dp, RnBStarColors.Border, RoundedCornerShape(9.dp))
+                            .padding(horizontal = 14.dp, vertical = 11.dp)
+                    ) {
+                        Text(
+                            text = userHandle,
+                            color = RnBStarColors.TextSecondary,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Message",
+                        color = RnBStarColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Box(
+                        contentAlignment = Alignment.TopStart,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 120.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(RnBStarColors.Bg)
+                            .border(1.dp, RnBStarColors.Border, RoundedCornerShape(9.dp))
+                            .padding(horizontal = 14.dp, vertical = 11.dp)
+                    ) {
+                        if (message.isEmpty()) {
+                            Text(
+                                text = "Request a track, submit music, report an issue, or say hello...",
+                                color = RnBStarColors.TextMuted,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp
+                            )
+                        }
+                        BasicTextField(
+                            value = message,
+                            onValueChange = {
+                                message = it.take(1500)
+                                if (state.contactSent) onClearSent()
+                            },
+                            enabled = !state.contactSending,
+                            singleLine = false,
+                            textStyle = TextStyle(
+                                color = RnBStarColors.TextPrimary,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp
+                            ),
+                            cursorBrush = SolidColor(RnBStarColors.Accent),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 98.dp)
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .alpha(if (state.contactSending) 0.65f else 1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(RnBStarColors.Accent)
+                        .clickable(enabled = !state.contactSending) {
+                            onSubmit(message) {
+                                message = ""
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    if (state.contactSending) {
+                        CircularProgressIndicator(
+                            color = RnBStarColors.AccentInk,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Sending...",
+                            color = RnBStarColors.AccentInk,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    } else {
+                        Text(
+                            text = "Send Message",
+                            color = RnBStarColors.AccentInk,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
-    }
-}
-
-@Composable
-private fun ContactTextField(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    enabled: Boolean,
-    singleLine: Boolean,
-    minHeight: Dp = 44.dp
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = label,
-            color = RnBStarColors.TextPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Box(
-            contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = minHeight)
-                .clip(RoundedCornerShape(9.dp))
-                .background(RnBStarColors.Bg)
-                .border(1.dp, RnBStarColors.Border, RoundedCornerShape(9.dp))
-                .padding(horizontal = 14.dp, vertical = 11.dp)
-        ) {
-            if (value.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    color = RnBStarColors.TextMuted,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                enabled = enabled,
-                singleLine = singleLine,
-                textStyle = TextStyle(
-                    color = RnBStarColors.TextPrimary,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp
-                ),
-                cursorBrush = SolidColor(RnBStarColors.Accent),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (singleLine) Modifier else Modifier.heightIn(min = minHeight - 22.dp))
-            )
-        }
     }
 }

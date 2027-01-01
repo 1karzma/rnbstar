@@ -724,7 +724,7 @@
             type="search"
             id="messages-search"
             class="input toolbar-search"
-            placeholder="Search sender, contact, message..."
+            placeholder="Search @handle, message..."
           />
         </div>
         <div class="table-wrap">
@@ -732,7 +732,6 @@
             <thead>
               <tr>
                 <th>From</th>
-                <th>Contact</th>
                 <th>Message</th>
                 <th>Source</th>
                 <th>Date</th>
@@ -1052,7 +1051,7 @@
         if (!tbody) return;
 
         if (!filtered.length) {
-          tbody.innerHTML = `<tr><td colspan="7"><div class="empty-box">${state.messages.length ? 'No matching messages.' : 'No contact messages yet.'}</div></td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="6"><div class="empty-box">${state.messages.length ? 'No matching messages.' : 'No contact messages yet.'}</div></td></tr>`;
           return;
         }
 
@@ -1066,10 +1065,12 @@
               ? `<span class="badge ${statusClass}">${statusLabel}</span>`
               : `<span class="badge-fmt">${statusLabel}</span>`;
             const sourceLabel = m.source === 'android' ? 'Android' : 'Web';
+            const legacyContact = m.contact
+              ? `<div style="font-size:0.75rem;color:var(--text-secondary);font-weight:400">${escapeHtml(m.contact)}</div>`
+              : '';
             return `
               <tr>
-                <td style="font-weight:600;white-space:nowrap">${escapeHtml(m.sender || '—')}</td>
-                <td style="color:var(--text-secondary);white-space:nowrap">${escapeHtml(m.contact || '—')}</td>
+                <td style="font-weight:600;white-space:nowrap">${escapeHtml(m.sender || '—')}${legacyContact}</td>
                 <td style="min-width:220px;max-width:420px;white-space:pre-wrap;word-break:break-word">${escapeHtml(m.message)}</td>
                 <td><span class="badge-fmt">${sourceLabel}</span></td>
                 <td class="num" style="white-space:nowrap;font-size:0.82rem;color:var(--text-secondary)">${escapeHtml(formatDateShort(m.created_at))}</td>

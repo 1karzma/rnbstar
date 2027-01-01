@@ -200,16 +200,27 @@ class RnBStarModelsTest {
     }
 
     @Test
-    fun validatesContactInputAndIncludesContactView() {
+    fun normalizesHandlesAndValidatesContactMessage() {
         assertTrue(RnBView.entries.contains(RnBView.CONTACT))
+
+        assertEquals("@1K", RnBStarDomain.normalizeHandle("1K"))
+        assertEquals("@YourHandle", RnBStarDomain.normalizeHandle("  @Your Handle  "))
+        assertEquals("", RnBStarDomain.normalizeHandle("   "))
+        assertEquals("", RnBStarDomain.normalizeHandle("@"))
+        assertEquals(21, RnBStarDomain.normalizeHandle("a".repeat(30)).length)
+
         assertEquals(
-            "Please enter your name or @handle.",
-            RnBStarDomain.validateContactInput("   ", "Hello there")
+            "Please sign in to send a message.",
+            RnBStarDomain.validateContactMessage(null, "Hello there")
+        )
+        assertEquals(
+            "Please sign in to send a message.",
+            RnBStarDomain.validateContactMessage("   ", "Hello there")
         )
         assertEquals(
             "Message must be at least 3 characters.",
-            RnBStarDomain.validateContactInput("@1K", "hi")
+            RnBStarDomain.validateContactMessage("@1K", "hi")
         )
-        assertNull(RnBStarDomain.validateContactInput("@1K", "Requesting a track"))
+        assertNull(RnBStarDomain.validateContactMessage("@1K", "Requesting a track"))
     }
 }

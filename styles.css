@@ -1931,6 +1931,35 @@ body.no-player .toast-container {
   border-color: var(--accent);
 }
 
+.contact-field .text-input[readonly] {
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.contact-field .text-input[readonly]:focus {
+  border-color: var(--border);
+}
+
+.contact-signin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.contact-signin-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.contact-signin-desc {
+  margin: 0 0 6px;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
 .textarea-input {
   min-height: 120px;
   resize: vertical;

@@ -25,8 +25,23 @@ class RnBStarStorage(context: Context) {
             .apply()
     }
 
+    fun loadUserHandle(): String? {
+        return prefs.getString(KEY_USER_HANDLE, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun saveUserHandle(handle: String?) {
+        val editor = prefs.edit()
+        if (handle.isNullOrBlank()) {
+            editor.remove(KEY_USER_HANDLE)
+        } else {
+            editor.putString(KEY_USER_HANDLE, handle)
+        }
+        editor.apply()
+    }
+
     companion object {
         private const val KEY_CATALOG = "cached_catalog"
         private const val KEY_DOWNLOAD_HISTORY = "download_history"
+        private const val KEY_USER_HANDLE = "user_handle"
     }
 }

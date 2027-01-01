@@ -40,6 +40,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -431,6 +435,9 @@ fun AsyncArtworkBox(
 fun RnBStarNavDrawer(
     activeView: RnBView,
     downloadsCount: Int,
+    userHandle: String?,
+    onOpenAuth: () -> Unit,
+    onSignOut: () -> Unit,
     onNavigate: (RnBView) -> Unit,
     onHomeReset: () -> Unit,
     onRefresh: () -> Unit,
@@ -518,8 +525,85 @@ fun RnBStarNavDrawer(
                     .background(RnBStarColors.Border)
             )
             Spacer(modifier = Modifier.height(12.dp))
+            if (!userHandle.isNullOrBlank()) {
+                val initials = userHandle.removePrefix("@").take(2).uppercase().ifBlank { "1K" }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(RnBStarColors.Surface2)
+                        .border(1.dp, RnBStarColors.Border, RoundedCornerShape(9.dp))
+                        .padding(10.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(RnBStarColors.Accent.copy(alpha = 0.18f))
+                    ) {
+                        Text(
+                            text = initials,
+                            color = RnBStarColors.Accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = userHandle,
+                            color = RnBStarColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Signed in",
+                            color = RnBStarColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(RnBStarColors.Surface)
+                            .border(1.dp, RnBStarColors.Border, RoundedCornerShape(7.dp))
+                            .clickable(onClick = onSignOut)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Sign out",
+                            color = RnBStarColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(RnBStarColors.Surface2)
+                        .border(1.dp, RnBStarColors.Accent.copy(alpha = 0.65f), RoundedCornerShape(9.dp))
+                        .clickable(onClick = onOpenAuth)
+                        .padding(vertical = 10.dp)
+                ) {
+                    Text(
+                        text = "Log In / Sign Up",
+                        color = RnBStarColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "RnBStar v1.0.4 • 100% Free Lossless FLAC",
+                text = "RnBStar v1.0.5 • 100% Free Lossless FLAC",
                 color = RnBStarColors.TextMuted,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -848,5 +932,173 @@ fun RnBStarToast(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+fun SignInDialog(
+    onConfirmHandle: (String) -> Boolean,
+    onInvalidSpace: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var stepHandle by remember { mutableStateOf(false) }
+    var handleInput by remember { mutableStateOf("") }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RnBStarColors.OverlayScrim)
+            .clickable(onClick = onDismiss)
+            .padding(20.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(RnBStarColors.Surface)
+                .border(1.dp, RnBStarColors.Border, RoundedCornerShape(16.dp))
+                .clickable(enabled = false) {}
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Sign in to RnBStar",
+                        color = RnBStarColors.TextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Attach your @handle automatically when sending messages.",
+                        color = RnBStarColors.TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                TactileIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close sign in dialog",
+                    onClick = onDismiss
+                )
+            }
+
+            if (!stepHandle) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(RnBStarColors.Surface2)
+                        .border(1.dp, RnBStarColors.BorderStrong, RoundedCornerShape(9.dp))
+                        .clickable { stepHandle = true }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        text = "Continue with Google",
+                        color = RnBStarColors.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Text(
+                    text = "All streams and downloads on RnBStar remain 100% free — no payment info ever required.",
+                    color = RnBStarColors.TextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Confirm your @handle",
+                        color = RnBStarColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(RnBStarColors.Bg)
+                            .border(1.dp, RnBStarColors.Border, RoundedCornerShape(9.dp))
+                            .padding(horizontal = 14.dp, vertical = 11.dp)
+                    ) {
+                        if (handleInput.isEmpty()) {
+                            Text(
+                                text = "@YourHandle",
+                                color = RnBStarColors.TextMuted,
+                                fontSize = 14.sp
+                            )
+                        }
+                        BasicTextField(
+                            value = handleInput,
+                            onValueChange = { raw ->
+                                if (raw.any { it.isWhitespace() }) {
+                                    onInvalidSpace()
+                                }
+                                handleInput = raw.replace(Regex("\\s+"), "").take(21)
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = RnBStarColors.TextPrimary,
+                                fontSize = 14.sp
+                            ),
+                            cursorBrush = SolidColor(RnBStarColors.Accent),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Text(
+                        text = "Handles start with @ and cannot contain spaces.",
+                        color = RnBStarColors.TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(RnBStarColors.Surface2)
+                            .border(1.dp, RnBStarColors.Border, RoundedCornerShape(9.dp))
+                            .clickable { stepHandle = false }
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "Back",
+                            color = RnBStarColors.TextSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(RnBStarColors.Accent)
+                            .clickable { onConfirmHandle(handleInput) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "Save & Continue",
+                            color = RnBStarColors.AccentInk,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
     }
 }

@@ -26,6 +26,7 @@ import com.onek.rnbstar.ui.components.QueueDialog
 import com.onek.rnbstar.ui.components.RnBStarNavDrawer
 import com.onek.rnbstar.ui.components.RnBStarToast
 import com.onek.rnbstar.ui.components.RnBStarTopBar
+import com.onek.rnbstar.ui.components.SignInDialog
 import com.onek.rnbstar.ui.screens.ContactScreen
 import com.onek.rnbstar.ui.screens.DownloadsScreen
 import com.onek.rnbstar.ui.screens.MusicHomeScreen
@@ -58,7 +59,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val hasBackTarget = state.queueOpen ||
+                val hasBackTarget = state.authModalOpen ||
+                    state.queueOpen ||
                     state.nowPlayingOpen ||
                     state.drawerOpen ||
                     state.searchOpen ||
@@ -120,6 +122,7 @@ class MainActivity : ComponentActivity() {
 
                                 RnBView.CONTACT -> ContactScreen(
                                     state = state,
+                                    onOpenAuth = { viewModel.setAuthModalOpen(true) },
                                     onSubmit = viewModel::submitContactMessage,
                                     onClearSent = viewModel::clearContactSent
                                 )
@@ -154,10 +157,22 @@ class MainActivity : ComponentActivity() {
                         RnBStarNavDrawer(
                             activeView = state.activeView,
                             downloadsCount = state.downloadHistory.size,
+                            userHandle = state.userHandle,
+                            onOpenAuth = { viewModel.setAuthModalOpen(true) },
+                            onSignOut = viewModel::signOut,
                             onNavigate = viewModel::navigateTo,
                             onHomeReset = viewModel::goHome,
                             onRefresh = viewModel::manualRefreshCatalog,
                             onDismiss = { viewModel.setDrawerOpen(false) }
+                        )
+                    }
+
+                    // Sign In Dialog
+                    if (state.authModalOpen) {
+                        SignInDialog(
+                            onConfirmHandle = viewModel::signInWithHandle,
+                            onInvalidSpace = { viewModel.showToast("Usernames cannot contain spaces.") },
+                            onDismiss = { viewModel.setAuthModalOpen(false) }
                         )
                     }
 

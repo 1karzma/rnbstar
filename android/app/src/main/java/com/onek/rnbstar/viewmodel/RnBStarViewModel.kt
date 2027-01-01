@@ -48,6 +48,8 @@ data class RnBStarUiState(
     val drawerOpen: Boolean = false,
     val nowPlayingOpen: Boolean = false,
     val queueOpen: Boolean = false,
+    val userHandle: String? = null,
+    val authModalOpen: Boolean = false,
     val contactSending: Boolean = false,
     val contactSent: Boolean = false,
     val toastMessage: String? = null
@@ -76,6 +78,7 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
     init {
         val cached = storage.loadCachedCatalog()
         val downloads = storage.loadDownloadHistory()
+        val savedHandle = storage.loadUserHandle()
         val hasPerm = LocalAudioRepository.hasAudioPermission(appContext)
 
         _state.update {
@@ -83,6 +86,7 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
                 artists = cached?.artists.orEmpty(),
                 releases = cached?.releases.orEmpty(),
                 downloadHistory = downloads,
+                userHandle = savedHandle,
                 hasAudioPermission = hasPerm,
                 isLoading = cached == null
             )
@@ -191,18 +195,60 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setAuthModalOpen(open: Boolean) {
+        _state.update {
+            it.copy(
+                authModalOpen = open,
+                drawerOpen = if (open) false else it.drawerOpen
+            )
+        }
+    }
+
+    fun signInWithHandle(rawHandle: String): Boolean {
+        val normalized = RnBStarDomain.normalizeHandle(rawHandle)
+        if (normalized.isEmpty()) {
+            showToast("Please enter a valid @handle.")
+            return false
+        }
+        storage.saveUserHandle(normalized)
+        _state.update {
+            it.copy(
+                userHandle = normalized,
+                authModalOpen = false,
+                drawerOpen = false
+            )
+        }
+        showToast("Signed in as $normalized")
+        return true
+    }
+
+    fun signOut() {
+        storage.saveUserHandle(null)
+        _state.update {
+            it.copy(
+                userHandle = null,
+                contactSent = false
+            )
+        }
+        showToast("Signed out")
+    }
+
     fun clearContactSent() {
         _state.update { it.copy(contactSent = false) }
     }
 
     fun submitContactMessage(
-        sender: String,
-        contact: String,
         message: String,
         onSuccess: () -> Unit
     ) {
         if (_state.value.contactSending) return
-        val validationError = RnBStarDomain.validateContactInput(sender, message)
+        val handle = _state.value.userHandle
+        if (handle.isNullOrBlank()) {
+            showToast("Please sign in to send a message.")
+            setAuthModalOpen(true)
+            return
+        }
+        val validationError = RnBStarDomain.validateContactMessage(handle, message)
         if (validationError != null) {
             showToast(validationError)
             return
@@ -210,7 +256,7 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
 
         viewModelScope.launch {
             _state.update { it.copy(contactSending = true, contactSent = false) }
-            RnBStarApiClient.submitContactMessage(sender, contact, message)
+            RnBStarApiClient.submitContactMessage(handle, message)
                 .onSuccess {
                     _state.update { it.copy(contactSending = false, contactSent = true) }
                     onSuccess()
@@ -457,6 +503,10 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
     fun handleSystemBack(): Boolean {
         val cur = _state.value
         return when {
+            cur.authModalOpen -> {
+                setAuthModalOpen(false)
+                true
+            }
             cur.queueOpen -> {
                 setQueueOpen(false)
                 true

@@ -406,9 +406,16 @@ object RnBStarDomain {
         return "$cleaned.$safeExt"
     }
 
-    fun validateContactInput(sender: String, message: String): String? {
-        if (sender.trim().isEmpty()) {
-            return "Please enter your name or @handle."
+    fun normalizeHandle(raw: String): String {
+        val stripped = raw.replace(Regex("\\s+"), "")
+        if (stripped.isEmpty() || stripped == "@") return ""
+        val withAt = if (stripped.startsWith("@")) stripped else "@$stripped"
+        return withAt.take(21)
+    }
+
+    fun validateContactMessage(sender: String?, message: String): String? {
+        if (sender.isNullOrBlank()) {
+            return "Please sign in to send a message."
         }
         if (message.trim().length < 3) {
             return "Message must be at least 3 characters."

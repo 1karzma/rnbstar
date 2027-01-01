@@ -38,8 +38,6 @@
     user: persisted?.user || null,
     showNowPlaying: false,
     showQueueModal: false,
-    contactSender: persisted?.user?.handle || '',
-    contactInfo: '',
     contactMessage: '',
     contactSending: false,
     contactSent: false,
@@ -1030,6 +1028,26 @@
   }
 
   function renderContactView() {
+    const userHandle = state.user?.handle?.trim() || '';
+
+    if (!userHandle) {
+      return `
+        <div class="page-header">
+          <div class="page-header-row">
+            <div>
+              <h1 class="page-title">Contact</h1>
+              <p class="page-subtitle">Request a song, submit your music, report an issue, or send us a note.</p>
+            </div>
+          </div>
+        </div>
+        <section class="contact-card contact-signin-card" aria-label="Sign in required">
+          <h2 class="contact-signin-title">Sign in to send a message</h2>
+          <p class="contact-signin-desc">Sign in to your RnBStar account so your @handle is attached automatically.</p>
+          <button type="button" class="btn-primary-full" data-open-auth>Sign In</button>
+        </section>
+      `;
+    }
+
     return `
       <div class="page-header">
         <div class="page-header-row">
@@ -1047,26 +1065,14 @@
       <section class="contact-card" aria-label="Contact form">
         <form id="contact-form" class="contact-form" novalidate>
           <div class="contact-field">
-            <label class="field-label" for="contact-sender">Your name or @handle</label>
+            <label class="field-label" for="contact-sender">Your @handle</label>
             <input
               type="text"
               id="contact-sender"
               class="text-input"
-              maxlength="80"
-              placeholder="@YourHandle"
-              value="${escapeHtml(state.contactSender)}"
-              required
-            />
-          </div>
-          <div class="contact-field">
-            <label class="field-label" for="contact-info">Email or WhatsApp (optional)</label>
-            <input
-              type="text"
-              id="contact-info"
-              class="text-input"
-              maxlength="120"
-              placeholder="name@email.com or +255..."
-              value="${escapeHtml(state.contactInfo)}"
+              value="${escapeHtml(userHandle)}"
+              readonly
+              aria-readonly="true"
             />
           </div>
           <div class="contact-field">
@@ -1120,9 +1126,6 @@
       state.selectedReleaseId = null;
     }
     if (viewName === 'contact') {
-      if (!state.contactSender && state.user?.handle) {
-        state.contactSender = state.user.handle;
-      }
       state.contactSent = false;
     }
     if (!state.globalSearch.trim()) state.searchOpen = false;
@@ -1134,12 +1137,11 @@
 
   async function submitContactForm() {
     if (state.contactSending) return;
-    const sender = state.contactSender.trim();
-    const contact = state.contactInfo.trim();
+    const sender = state.user?.handle?.trim() || '';
     const message = state.contactMessage.trim();
 
     if (!sender) {
-      showToast('Please enter your name or @handle.');
+      openAuthModal();
       return;
     }
     if (message.length < 3) {
@@ -1157,7 +1159,6 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sender,
-          contact,
           message,
           source: 'web',
         }),
@@ -1401,6 +1402,9 @@
       updateDrawerCounts();
       closeAuthModal();
       showToast(`Signed in as ${normalized}`);
+      if (state.view === 'contact') {
+        renderCurrentView();
+      }
     });
 
     document.getElementById('drawer-signout-btn').addEventListener('click', () => {
@@ -1408,6 +1412,9 @@
       persistState();
       updateDrawerCounts();
       showToast('Signed out');
+      if (state.view === 'contact') {
+        renderCurrentView();
+      }
     });
 
     const appViewEl = document.getElementById('app-view');
@@ -1418,16 +1425,6 @@
         const clearBtn = document.getElementById('global-search-clear');
         if (clearBtn) clearBtn.hidden = !state.globalSearch;
         updateActiveViewResults();
-        return;
-      }
-      if (e.target.id === 'contact-sender') {
-        state.contactSender = e.target.value;
-        state.contactSent = false;
-        return;
-      }
-      if (e.target.id === 'contact-info') {
-        state.contactInfo = e.target.value;
-        state.contactSent = false;
         return;
       }
       if (e.target.id === 'contact-message') {
@@ -1444,6 +1441,10 @@
     });
 
     appViewEl.addEventListener('click', (e) => {
+      if (e.target.closest('[data-open-auth]')) {
+        openAuthModal();
+        return;
+      }
       if (e.target.closest('[data-add-local]')) {
         document.getElementById('local-music-input')?.click();
         return;
