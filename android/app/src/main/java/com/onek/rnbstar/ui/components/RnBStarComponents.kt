@@ -603,7 +603,7 @@ fun RnBStarNavDrawer(
             }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "RnBStar v1.0.5 • 100% Free Lossless FLAC",
+                text = "RnBStar v1.0.6 • 100% Free Lossless FLAC",
                 color = RnBStarColors.TextMuted,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 4.dp)

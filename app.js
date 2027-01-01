@@ -1036,7 +1036,7 @@
           <div class="page-header-row">
             <div>
               <h1 class="page-title">Contact</h1>
-              <p class="page-subtitle">Request a song, submit your music, report an issue, or send us a note.</p>
+              <p class="page-subtitle">Request a song, report an issue, or send us a note.</p>
             </div>
           </div>
         </div>
@@ -1053,7 +1053,7 @@
         <div class="page-header-row">
           <div>
             <h1 class="page-title">Contact</h1>
-            <p class="page-subtitle">Request a song, submit your music, report an issue, or send us a note.</p>
+            <p class="page-subtitle">Request a song, report an issue, or send us a note.</p>
           </div>
         </div>
       </div>
@@ -1082,7 +1082,7 @@
               class="text-input textarea-input"
               rows="5"
               maxlength="1500"
-              placeholder="Request a track, submit music, report an issue, or say hello..."
+              placeholder="Request a track, report an issue, or say hello..."
               required
             >${escapeHtml(state.contactMessage)}</textarea>
           </div>

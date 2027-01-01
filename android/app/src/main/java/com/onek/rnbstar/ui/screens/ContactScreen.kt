@@ -67,7 +67,7 @@ fun ContactScreen(
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Request a song, submit your music, report an issue, or send us a note.",
+                text = "Request a song, report an issue, or send us a note.",
                 color = RnBStarColors.TextSecondary,
                 fontSize = 13.sp,
                 lineHeight = 18.sp
@@ -187,7 +187,7 @@ fun ContactScreen(
                     ) {
                         if (message.isEmpty()) {
                             Text(
-                                text = "Request a track, submit music, report an issue, or say hello...",
+                                text = "Request a track, report an issue, or say hello...",
                                 color = RnBStarColors.TextMuted,
                                 fontSize = 14.sp,
                                 lineHeight = 20.sp
