@@ -27,6 +27,7 @@ import com.onek.rnbstar.ui.components.RnBStarNavDrawer
 import com.onek.rnbstar.ui.components.RnBStarToast
 import com.onek.rnbstar.ui.components.RnBStarTopBar
 import com.onek.rnbstar.ui.components.SignInDialog
+import com.onek.rnbstar.ui.components.UpdateDialog
 import com.onek.rnbstar.ui.screens.ContactScreen
 import com.onek.rnbstar.ui.screens.DownloadsScreen
 import com.onek.rnbstar.ui.screens.MusicHomeScreen
@@ -34,6 +35,7 @@ import com.onek.rnbstar.ui.screens.NowPlayingOverlay
 import com.onek.rnbstar.ui.screens.ReleaseDetailScreen
 import com.onek.rnbstar.ui.theme.RnBStarColors
 import com.onek.rnbstar.ui.theme.RnBStarTheme
+import com.onek.rnbstar.update.PortalAppUpdater
 import com.onek.rnbstar.viewmodel.RnBStarViewModel
 
 class MainActivity : ComponentActivity() {
@@ -45,10 +47,12 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
+        PortalAppUpdater.checkForUpdateOnce(this)
 
         setContent {
             RnBStarTheme {
                 val state by viewModel.state.collectAsState()
+                val updateState by PortalAppUpdater.state.collectAsState()
                 val playback by RnBStarPlayerController.state.collectAsState()
 
                 LaunchedEffect(playback.errorMessage) {
@@ -204,6 +208,14 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onDismiss = { viewModel.setQueueOpen(false) }
+                        )
+                    }
+
+                    if (updateState.availableUpdate != null && !updateState.dismissed) {
+                        UpdateDialog(
+                            state = updateState,
+                            onUpdateNow = { PortalAppUpdater.downloadAndInstall(this@MainActivity) },
+                            onDismiss = PortalAppUpdater::dismissForSession
                         )
                     }
 
