@@ -317,4 +317,56 @@ class RnBStarModelsTest {
         assertNull(RnBStarDomain.formatPollTimeRemaining("", now))
         assertNull(RnBStarDomain.formatPollTimeRemaining("not-a-date", now))
     }
+
+    @Test
+    fun decodesHomeCardsAndExtractsYouTubeIds() {
+        val oldCatalog = RnBStarJsonCodec.decodeCatalog(sampleCatalogJson)
+        assertTrue(oldCatalog.homeCards.isEmpty())
+
+        val jsonWithCards = """
+            {
+              "artists": [],
+              "releases": [],
+              "homeCards": [
+                {
+                  "id": "hc-yt-1",
+                  "cardType": "video",
+                  "badge": "YOUTUBE",
+                  "title": "Puppet Visualiser",
+                  "body": "Watch the official drop now.",
+                  "linkUrl": "https://youtu.be/dQw4w9WgXcQ",
+                  "linkLabel": "Watch on YouTube",
+                  "status": "published",
+                  "pinned": true,
+                  "sortOrder": 1,
+                  "expiresAt": "2027-01-10T12:00:00Z"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val decoded = RnBStarJsonCodec.decodeCatalog(jsonWithCards)
+        assertEquals(1, decoded.homeCards.size)
+        assertEquals("video", decoded.homeCards[0].cardType)
+        assertTrue(decoded.homeCards[0].pinned)
+        assertEquals("YOUTUBE", decoded.homeCards[0].badge)
+
+        assertEquals(
+            "dQw4w9WgXcQ",
+            RnBStarDomain.extractYouTubeVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10s")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            RnBStarDomain.extractYouTubeVideoId("https://youtu.be/dQw4w9WgXcQ")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            RnBStarDomain.extractYouTubeVideoId("https://youtube.com/shorts/dQw4w9WgXcQ")
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            RnBStarDomain.extractYouTubeVideoId("https://www.youtube.com/embed/dQw4w9WgXcQ")
+        )
+        assertNull(RnBStarDomain.extractYouTubeVideoId("https://vimeo.com/123456"))
+    }
 }

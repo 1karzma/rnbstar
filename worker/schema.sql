@@ -134,3 +134,22 @@ CREATE INDEX IF NOT EXISTS idx_poll_votes_poll ON poll_votes(poll_id, option_cho
 INSERT OR IGNORE INTO polls (id, question, subtitle, option_a, option_b, status)
   SELECT 'mv-vote-1', 'Which music video do you want to see?', 'Tap once to vote — check back when voting closes to see the winner', 'Bedroom Safari', 'Dopamine', 'open'
   WHERE NOT EXISTS (SELECT 1 FROM polls);
+
+-- Home Feed Cards (Notes, Promotions, External/YouTube Videos, Announcements)
+CREATE TABLE IF NOT EXISTS home_cards (
+  id TEXT PRIMARY KEY,
+  card_type TEXT NOT NULL DEFAULT 'note' CHECK (card_type IN ('note', 'promo', 'video', 'announcement')),
+  badge TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  link_url TEXT NOT NULL DEFAULT '',
+  link_label TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft', 'published')),
+  pinned INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_home_cards_status ON home_cards(status, pinned DESC, sort_order ASC, updated_at DESC);

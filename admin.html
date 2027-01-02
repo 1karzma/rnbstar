@@ -682,6 +682,7 @@
           <button type="button" class="nav-tab" data-tab="artists">Artists</button>
           <button type="button" class="nav-tab" data-tab="playlists">Playlists</button>
           <button type="button" class="nav-tab" data-tab="polls">Vote Poll</button>
+          <button type="button" class="nav-tab" data-tab="home-cards">Home Feed</button>
           <button type="button" class="nav-tab" data-tab="messages">Messages <span class="nav-badge num hidden" id="messages-unread-badge">0</span></button>
         </nav>
       </div>
@@ -930,6 +931,105 @@
         </div>
       </section>
 
+      <!-- Home Feed Tab (Notes, Promotions, Videos, Announcements) -->
+      <section id="tab-home-cards" class="artists-layout hidden">
+        <form class="artist-form-card" id="home-card-form">
+          <h2 class="panel-title" id="hc-form-title" style="margin-bottom:14px">Add Home Feed Card</h2>
+          <div class="field-row">
+            <div class="field">
+              <label for="hc-type-select">Type</label>
+              <select id="hc-type-select" class="select">
+                <option value="note">Note</option>
+                <option value="promo">Promotion</option>
+                <option value="video">Video (YouTube / External)</option>
+                <option value="announcement">Announcement / Update</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="hc-badge-input">Badge (optional)</label>
+              <input type="text" id="hc-badge-input" class="input" placeholder="e.g. YOUTUBE" maxlength="32" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="hc-title-input">Title *</label>
+            <input type="text" id="hc-title-input" class="input" placeholder="e.g. Watch Puppet Visualizer on YouTube" maxlength="120" required />
+          </div>
+          <div class="field">
+            <label for="hc-body-input">Note / Description (optional)</label>
+            <textarea id="hc-body-input" class="textarea" placeholder="Write a short note, update, or promo message..." maxlength="1000"></textarea>
+          </div>
+          <div class="field">
+            <label for="hc-link-url-input">Link / Video URL (optional)</label>
+            <input type="url" id="hc-link-url-input" class="input" placeholder="https://youtu.be/... or any link" />
+            <div class="rel-sub" id="hc-link-hint" style="margin-top:4px"></div>
+          </div>
+          <div class="field">
+            <label for="hc-link-label-input">Button Label (optional)</label>
+            <input type="text" id="hc-link-label-input" class="input" placeholder="e.g. Watch on YouTube" maxlength="50" />
+          </div>
+          <div class="field">
+            <label for="hc-duration-select">Auto-Expire</label>
+            <select id="hc-duration-select" class="select">
+              <option value="none" selected>No expiry (stays until removed)</option>
+              <option value="6">6 Hours</option>
+              <option value="12">12 Hours</option>
+              <option value="24">1 Day (24 hours)</option>
+              <option value="48">2 Days</option>
+              <option value="72">3 Days</option>
+              <option value="168">7 Days (1 week)</option>
+              <option value="336">14 Days (2 weeks)</option>
+              <option value="custom">Custom end date &amp; time</option>
+            </select>
+          </div>
+          <div class="field hidden" id="hc-custom-end-wrap">
+            <label for="hc-expires-at-input">End Date &amp; Time (local)</label>
+            <input type="datetime-local" id="hc-expires-at-input" class="input" />
+            <div class="rel-sub" id="hc-expires-hint" style="margin-top:4px"></div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="hc-status-select">Status</label>
+              <select id="hc-status-select" class="select">
+                <option value="published">Published (Live)</option>
+                <option value="draft">Draft (Hidden)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="hc-order-input">Sort Order</label>
+              <input type="number" id="hc-order-input" class="input num" value="10" min="0" max="999" />
+            </div>
+          </div>
+          <label class="check-item" style="margin-bottom:14px;padding-left:2px">
+            <input type="checkbox" id="hc-pinned-checkbox" />
+            <span>Pin above Music Video Vote poll</span>
+          </label>
+          <div style="display:flex;gap:8px">
+            <button type="submit" class="btn btn-primary" style="flex:1" id="hc-save-btn">Save Card</button>
+            <button type="button" class="btn btn-ghost hidden" id="hc-cancel-edit-btn">Cancel</button>
+          </div>
+        </form>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Home Feed Cards</h2>
+            <span class="rel-sub num" id="hc-count-label">0 cards</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Card</th>
+                  <th>Schedule</th>
+                  <th>Status</th>
+                  <th style="text-align:right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="home-cards-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <!-- Messages Tab -->
       <section id="tab-messages" class="panel hidden">
         <div class="panel-head">
@@ -1057,6 +1157,7 @@
         releases: [],
         playlists: [],
         polls: [],
+        homeCards: [],
         stats: { published: 0, drafts: 0, totalTracks: 0, artists: 0, playlists: 0 },
         messages: [],
         messagesSummary: { total: 0, unread: 0, resolved: 0 },
@@ -1068,6 +1169,7 @@
         editingReleaseId: null,
         editingPlaylistId: null,
         editingPollId: null,
+        editingHomeCardId: null,
         editorType: 'Single',
         editorStatus: 'published',
         editorTracks: [],
@@ -1153,6 +1255,7 @@
         state.releases = data.releases || [];
         state.playlists = data.playlists || [];
         state.polls = data.polls || [];
+        state.homeCards = data.homeCards || [];
         state.stats = data.stats || {
           published: 0,
           drafts: 0,
@@ -1552,6 +1655,147 @@
           .join('');
       }
 
+      function extractYouTubeId(rawUrl) {
+        const str = String(rawUrl || '').trim();
+        if (!str) return '';
+        const patterns = [
+          /(?:youtu\.be\/)([A-Za-z0-9_-]{11})(?:[?&#/]|$)/i,
+          /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})(?:[?&#/]|$)/i,
+        ];
+        for (const re of patterns) {
+          const m = str.match(re);
+          if (m && m[1]) return m[1];
+        }
+        return '';
+      }
+
+      function formatCardExpiryLabel(card) {
+        if (!card?.expiresAt) return 'Always visible';
+        const endDate = new Date(card.expiresAt);
+        if (Number.isNaN(endDate.getTime())) return 'Always visible';
+        const formatted = endDate.toLocaleString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        const diffMs = endDate.getTime() - Date.now();
+        if (diffMs <= 0) return `Expired ${formatted}`;
+        const hourMs = 3600 * 1000;
+        const dayMs = 24 * hourMs;
+        if (diffMs >= dayMs) {
+          const days = Math.floor(diffMs / dayMs);
+          const hours = Math.floor((diffMs % dayMs) / hourMs);
+          return `Ends in ${hours > 0 ? `${days}d ${hours}h` : `${days}d`}`;
+        }
+        if (diffMs >= hourMs) {
+          const hours = Math.floor(diffMs / hourMs);
+          const mins = Math.floor((diffMs % hourMs) / 60000);
+          return `Ends in ${mins > 0 ? `${hours}h ${mins}m` : `${hours}h`}`;
+        }
+        return `Ends in ${Math.max(1, Math.ceil(diffMs / 60000))}m`;
+      }
+
+      function syncHomeCardDurationUI(hintText = '') {
+        const sel = $('hc-duration-select');
+        const wrap = $('hc-custom-end-wrap');
+        const input = $('hc-expires-at-input');
+        const hint = $('hc-expires-hint');
+        if (!sel || !wrap) return;
+        const isCustom = sel.value === 'custom';
+        wrap.classList.toggle('hidden', !isCustom);
+        if (isCustom && input && !input.value) {
+          input.value = toDatetimeLocalValue(new Date(Date.now() + 72 * 3600 * 1000).toISOString());
+        }
+        if (hint) {
+          hint.textContent = hintText || (isCustom ? 'Card hides automatically after this local date and time.' : '');
+        }
+      }
+
+      function updateHomeCardLinkHint() {
+        const input = $('hc-link-url-input');
+        const hint = $('hc-link-hint');
+        if (!input || !hint) return;
+        const url = input.value.trim();
+        if (!url) {
+          hint.textContent = '';
+          return;
+        }
+        const ytId = extractYouTubeId(url);
+        if (ytId) {
+          hint.textContent = `YouTube video detected (${ytId}) — plays inline on web and opens on Android.`;
+        } else if (/^https?:\/\//i.test(url)) {
+          hint.textContent = 'External link will open in a new tab / app.';
+        } else {
+          hint.textContent = 'Enter a valid http:// or https:// URL.';
+        }
+      }
+
+      function renderHomeCardsTable() {
+        const label = $('hc-count-label');
+        if (label) label.textContent = `${state.homeCards.length} card${state.homeCards.length === 1 ? '' : 's'}`;
+        const tbody = $('home-cards-tbody');
+        if (!tbody) return;
+        if (!state.homeCards.length) {
+          tbody.innerHTML = '<tr><td colspan="4"><div class="empty-box">No home feed cards yet. Add a note, promotion, YouTube video, or announcement on the left.</div></td></tr>';
+          return;
+        }
+        tbody.innerHTML = state.homeCards
+          .map((c) => {
+            const isLive = c.status === 'published';
+            const expired = c.expiresAt && !Number.isNaN(Date.parse(c.expiresAt)) && Date.parse(c.expiresAt) <= Date.now();
+            const ytId = extractYouTubeId(c.linkUrl);
+            const badgeText = c.badge || c.cardType || 'note';
+            const typeLabel = c.cardType === 'announcement' ? 'Announcement' : c.cardType === 'promo' ? 'Promo' : c.cardType === 'video' ? 'Video' : 'Note';
+            const pinTag = c.pinned ? ' &bull; Pinned' : '';
+            const ytTag = ytId ? ' &bull; YouTube' : '';
+            return `
+              <tr>
+                <td>
+                  <div class="rel-title">${escapeHtml(c.title)}</div>
+                  <div class="rel-sub">${escapeHtml(typeLabel)} &bull; <span class="badge-fmt" style="margin-right:2px">${escapeHtml(badgeText)}</span>${pinTag}${ytTag}</div>
+                  ${c.body ? `<div class="rel-sub" style="margin-top:3px;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(c.body)}</div>` : ''}
+                </td>
+                <td class="num" style="font-size:0.8rem;color:var(--text-secondary)">
+                  <div>Order ${Number(c.sortOrder ?? 0)}</div>
+                  <div>${escapeHtml(formatCardExpiryLabel(c))}</div>
+                </td>
+                <td>
+                  <span class="badge ${isLive && !expired ? 'badge-live' : 'badge-draft'}">${expired ? 'Expired' : isLive ? 'Live' : 'Draft'}</span>
+                </td>
+                <td>
+                  <div class="row-actions">
+                    <button type="button" class="btn ${isLive ? 'btn-ghost' : 'btn-primary'} btn-sm" data-hc-toggle="${escapeHtml(c.id)}">${isLive ? 'Hide' : 'Publish'}</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-edit-hc="${escapeHtml(c.id)}">Edit</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-delete-hc="${escapeHtml(c.id)}">Delete</button>
+                  </div>
+                </td>
+              </tr>
+            `;
+          })
+          .join('');
+      }
+
+      function resetHomeCardForm() {
+        state.editingHomeCardId = null;
+        $('hc-form-title').textContent = 'Add Home Feed Card';
+        $('hc-save-btn').textContent = 'Save Card';
+        $('hc-cancel-edit-btn').classList.add('hidden');
+        $('hc-type-select').value = 'note';
+        $('hc-badge-input').value = '';
+        $('hc-title-input').value = '';
+        $('hc-body-input').value = '';
+        $('hc-link-url-input').value = '';
+        $('hc-link-label-input').value = '';
+        $('hc-duration-select').value = 'none';
+        $('hc-expires-at-input').value = '';
+        $('hc-status-select').value = 'published';
+        $('hc-order-input').value = '10';
+        $('hc-pinned-checkbox').checked = false;
+        syncHomeCardDurationUI();
+        updateHomeCardLinkHint();
+      }
+
       function renderAll() {
         renderKPIs();
         renderCatalogTable();
@@ -1569,6 +1813,7 @@
             ? state.polls.find((p) => p.id === state.editingPollId)?.winnerReleaseId || ''
             : $('poll-winner-release-select')?.value || ''
         );
+        renderHomeCardsTable();
         renderMessagesTable();
       }
 
@@ -1708,6 +1953,7 @@
         $('tab-artists').classList.toggle('hidden', tab !== 'artists');
         $('tab-playlists').classList.toggle('hidden', tab !== 'playlists');
         $('tab-polls').classList.toggle('hidden', tab !== 'polls');
+        $('tab-home-cards').classList.toggle('hidden', tab !== 'home-cards');
         $('tab-messages').classList.toggle('hidden', tab !== 'messages');
       }
 
@@ -2235,6 +2481,141 @@
             if (state.editingPollId === p.id) resetPollForm();
             await loadAdminCatalog();
             toast('Poll deleted');
+          } catch (err) {
+            toast(err.message);
+          }
+        }
+      });
+
+      $('hc-link-url-input').addEventListener('input', updateHomeCardLinkHint);
+      $('hc-duration-select').addEventListener('change', () => syncHomeCardDurationUI());
+      $('hc-cancel-edit-btn').addEventListener('click', resetHomeCardForm);
+
+      $('home-card-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const durationChoice = $('hc-duration-select').value;
+        const payload = {
+          cardType: $('hc-type-select').value,
+          badge: $('hc-badge-input').value.trim(),
+          title: $('hc-title-input').value.trim(),
+          body: $('hc-body-input').value.trim(),
+          linkUrl: $('hc-link-url-input').value.trim(),
+          linkLabel: $('hc-link-label-input').value.trim(),
+          status: $('hc-status-select').value,
+          sortOrder: Number($('hc-order-input').value || 10),
+          pinned: $('hc-pinned-checkbox').checked,
+        };
+
+        if (durationChoice === 'none') {
+          payload.expiresAt = '';
+        } else if (durationChoice === 'custom') {
+          const rawLocal = $('hc-expires-at-input').value;
+          const parsedDate = rawLocal ? new Date(rawLocal) : null;
+          if (!parsedDate || Number.isNaN(parsedDate.getTime())) {
+            toast('Please choose a valid end date and time.');
+            return;
+          }
+          payload.expiresAt = parsedDate.toISOString();
+        } else {
+          payload.durationHours = Number(durationChoice);
+        }
+
+        $('hc-save-btn').disabled = true;
+        try {
+          if (state.editingHomeCardId) {
+            await apiFetch(`/api/admin/home-cards/${encodeURIComponent(state.editingHomeCardId)}`, {
+              method: 'PUT',
+              body: JSON.stringify(payload),
+            });
+            toast('Home card updated');
+          } else {
+            await apiFetch('/api/admin/home-cards', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+            toast('Home card created');
+          }
+          resetHomeCardForm();
+          await loadAdminCatalog();
+        } catch (err) {
+          toast(err.message);
+        } finally {
+          $('hc-save-btn').disabled = false;
+        }
+      });
+
+      $('home-cards-tbody').addEventListener('click', async (e) => {
+        const toggleBtn = e.target.closest('[data-hc-toggle]');
+        if (toggleBtn) {
+          const card = state.homeCards.find((item) => item.id === toggleBtn.dataset.hcToggle);
+          if (!card) return;
+          const nextStatus = card.status === 'published' ? 'draft' : 'published';
+          toggleBtn.disabled = true;
+          try {
+            await apiFetch(`/api/admin/home-cards/${encodeURIComponent(card.id)}`, {
+              method: 'PUT',
+              body: JSON.stringify({
+                cardType: card.cardType,
+                badge: card.badge || '',
+                title: card.title,
+                body: card.body || '',
+                linkUrl: card.linkUrl || '',
+                linkLabel: card.linkLabel || '',
+                status: nextStatus,
+                pinned: Boolean(card.pinned),
+                sortOrder: Number(card.sortOrder ?? 10),
+                expiresAt: card.expiresAt || '',
+              }),
+            });
+            await loadAdminCatalog();
+            toast(nextStatus === 'published' ? 'Card published live' : 'Card hidden (draft)');
+          } catch (err) {
+            toast(err.message);
+          } finally {
+            toggleBtn.disabled = false;
+          }
+          return;
+        }
+
+        const editBtn = e.target.closest('[data-edit-hc]');
+        if (editBtn) {
+          const card = state.homeCards.find((item) => item.id === editBtn.dataset.editHc);
+          if (!card) return;
+          state.editingHomeCardId = card.id;
+          $('hc-form-title').textContent = 'Edit Home Feed Card';
+          $('hc-save-btn').textContent = 'Update Card';
+          $('hc-cancel-edit-btn').classList.remove('hidden');
+          $('hc-type-select').value = card.cardType || 'note';
+          $('hc-badge-input').value = card.badge || '';
+          $('hc-title-input').value = card.title || '';
+          $('hc-body-input').value = card.body || '';
+          $('hc-link-url-input').value = card.linkUrl || '';
+          $('hc-link-label-input').value = card.linkLabel || '';
+          $('hc-status-select').value = card.status || 'published';
+          $('hc-order-input').value = String(card.sortOrder ?? 10);
+          $('hc-pinned-checkbox').checked = Boolean(card.pinned);
+          if (card.expiresAt) {
+            $('hc-duration-select').value = 'custom';
+            $('hc-expires-at-input').value = toDatetimeLocalValue(card.expiresAt);
+            syncHomeCardDurationUI(`Current schedule: ${formatCardExpiryLabel(card)}`);
+          } else {
+            $('hc-duration-select').value = 'none';
+            $('hc-expires-at-input').value = '';
+            syncHomeCardDurationUI();
+          }
+          updateHomeCardLinkHint();
+          return;
+        }
+
+        const delBtn = e.target.closest('[data-delete-hc]');
+        if (delBtn) {
+          const card = state.homeCards.find((item) => item.id === delBtn.dataset.deleteHc);
+          if (!card || !confirm(`Delete home card "${card.title}"?`)) return;
+          try {
+            await apiFetch(`/api/admin/home-cards/${encodeURIComponent(card.id)}`, { method: 'DELETE' });
+            if (state.editingHomeCardId === card.id) resetHomeCardForm();
+            await loadAdminCatalog();
+            toast('Home card deleted');
           } catch (err) {
             toast(err.message);
           }

@@ -11,6 +11,7 @@
   let RELEASES = [];
   let PLAYLISTS = [];
   let ACTIVE_POLL = null;
+  let HOME_CARDS = [];
   let LOCAL_TRACKS = [];
   let catalogLoading = Boolean(API_BASE);
   let catalogError = '';
@@ -559,6 +560,7 @@
     playlist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="18" y2="6"></line><line x1="4" y1="11" x2="18" y2="11"></line><line x1="4" y1="16" x2="12" y2="16"></line><polygon points="15,14 20,17 15,20" fill="currentColor" stroke="none"></polygon></svg>',
     share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>',
+    externalLink: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>',
   };
 
   function showToast(message) {
@@ -803,41 +805,17 @@
     const allTracks = getAllTracks();
     const needle = state.globalSearch.trim().toLowerCase();
     return allTracks.filter((track) => {
-      const matchesSource =
-        state.homeFilter === 'all' ||
-        (state.homeFilter === 'online' && !track.isLocal) ||
-        (state.homeFilter === 'local' && track.isLocal);
-      const matchesQuery =
+      return (
         !needle ||
         track.title.toLowerCase().includes(needle) ||
         track.artistName.toLowerCase().includes(needle) ||
-        track.genre.toLowerCase().includes(needle);
-      return matchesSource && matchesQuery;
+        track.genre.toLowerCase().includes(needle)
+      );
     });
   }
 
-  function renderViewSearchBar(placeholder) {
-    if (!state.searchOpen) return '';
-    return `
-      <div class="view-search-wrap" id="view-search-bar">
-        <input
-          type="search"
-          id="global-search-input"
-          class="music-search-input"
-          placeholder="${escapeHtml(placeholder)}"
-          value="${escapeHtml(state.globalSearch)}"
-          autocomplete="off"
-          spellcheck="false"
-        />
-        <button type="button" class="search-clear-btn" id="global-search-clear" aria-label="Clear search" ${state.globalSearch ? '' : 'hidden'}>
-          ${ICONS.close}
-        </button>
-      </div>
-    `;
-  }
-
   function renderDiscoverResultsHtml(allTracks = getAllTracks(), filteredTracks = getFilteredHomeTracks()) {
-    const hasActiveFilter = state.homeFilter !== 'all' || Boolean(state.globalSearch.trim());
+    const hasSearch = Boolean(state.globalSearch.trim());
 
     if (catalogLoading && !allTracks.length) {
       return `
@@ -851,29 +829,19 @@
     if (filteredTracks.length) {
       return `<div class="music-track-list">${filteredTracks.map(renderAudioTrackRow).join('')}</div>`;
     }
-    if (state.homeFilter === 'local' && !state.globalSearch.trim()) {
-      return `
-        <div class="music-empty-state">
-          <div class="music-empty-icon">${ICONS.musicNote}</div>
-          <h3 class="music-empty-title">No local music loaded</h3>
-          <p class="music-empty-desc">Select audio files from your device to play them in RnBStar.</p>
-          <button type="button" class="btn-primary music-empty-action" data-add-local>Add Local Audio Files</button>
-        </div>
-      `;
-    }
     return `
       <div class="music-empty-state">
         <div class="music-empty-icon">${ICONS.musicNote}</div>
-        <h3 class="music-empty-title">${catalogError && state.homeFilter !== 'local' ? 'Could not load catalog' : hasActiveFilter ? 'No matching tracks found' : 'No audio files found'}</h3>
+        <h3 class="music-empty-title">${catalogError && !hasSearch ? 'Could not load catalog' : hasSearch ? 'No matching tracks found' : 'No audio files found'}</h3>
         <p class="music-empty-desc">${
-          hasActiveFilter
-            ? 'Try clearing your search or switching filters.'
-            : 'RnBStar releases and local songs will appear here.'
+          hasSearch
+            ? 'Try a different song, artist, or clear your search.'
+            : 'RnBStar releases will appear here.'
         }</p>
         ${
-          hasActiveFilter
-            ? '<button type="button" class="btn-ghost-sm music-empty-action" id="reset-discover-btn">Show All Music</button>'
-            : '<button type="button" class="btn-ghost-sm music-empty-action" data-add-local>+ Add Local Audio</button>'
+          hasSearch
+            ? '<button type="button" class="btn-ghost-sm music-empty-action" id="reset-discover-btn">Clear Search</button>'
+            : ''
         }
       </div>
     `;
@@ -885,6 +853,8 @@
     if (state.view === 'discover') {
       const allTracks = getAllTracks();
       const filteredTracks = getFilteredHomeTracks();
+      const spotlightEl = document.getElementById('discover-spotlight-slot');
+      if (spotlightEl) spotlightEl.innerHTML = renderDiscoverSpotlight();
       resultsEl.innerHTML = renderDiscoverResultsHtml(allTracks, filteredTracks);
       const shuffleBtn = document.getElementById('home-shuffle-btn');
       if (shuffleBtn) shuffleBtn.hidden = !filteredTracks.length;
@@ -937,9 +907,103 @@
     return `${mins}m left`;
   }
 
+  function extractYouTubeVideoId(rawUrl) {
+    const str = String(rawUrl || '').trim();
+    if (!str) return '';
+    const patterns = [
+      /(?:youtu\.be\/)([A-Za-z0-9_-]{11})(?:[?&#/]|$)/i,
+      /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})(?:[?&#/]|$)/i,
+    ];
+    for (const re of patterns) {
+      const m = str.match(re);
+      if (m && m[1]) return m[1];
+    }
+    return '';
+  }
+
+  function isSafeHttpUrl(rawUrl) {
+    const str = String(rawUrl || '').trim();
+    return /^https?:\/\//i.test(str);
+  }
+
+  function renderHomeCard(card) {
+    const rawType = String(card.cardType || 'note').toLowerCase();
+    const type = ['note', 'promo', 'video', 'announcement'].includes(rawType) ? rawType : 'note';
+    const defaultBadge =
+      type === 'video' ? 'VIDEO' : type === 'promo' ? 'PROMO' : type === 'announcement' ? 'UPDATE' : 'NOTE';
+    const badgeText = String(card.badge || '').trim() || defaultBadge;
+    const expiryLabel = card.expiresAt ? formatPollTimeRemaining(card.expiresAt) : null;
+    const safeUrl = isSafeHttpUrl(card.linkUrl) ? String(card.linkUrl).trim() : '';
+    const ytId = safeUrl ? extractYouTubeVideoId(safeUrl) : '';
+    const bodyText = String(card.body || '').trim();
+    const ctaLabel =
+      String(card.linkLabel || '').trim() || (ytId ? 'Watch on YouTube' : type === 'promo' ? 'Learn More' : 'Open Link');
+
+    const ytHtml = ytId
+      ? `
+        <div class="home-yt-embed-wrap" data-yt-container>
+          <button
+            type="button"
+            class="home-yt-thumb-btn"
+            data-yt-play="${escapeHtml(ytId)}"
+            data-yt-title="${escapeHtml(card.title)}"
+            aria-label="Play ${escapeHtml(card.title)} on YouTube"
+          >
+            <img class="home-yt-thumb-img" src="https://i.ytimg.com/vi/${escapeHtml(ytId)}/hqdefault.jpg" alt="${escapeHtml(card.title)}" loading="lazy" />
+            <span class="home-yt-play-btn" aria-hidden="true">${ICONS.play}</span>
+          </button>
+        </div>
+      `
+      : '';
+
+    const ctaHtml = safeUrl
+      ? `
+        <a
+          class="home-card-cta ${type === 'video' || type === 'promo' ? 'home-card-cta--primary' : ''}"
+          href="${escapeHtml(safeUrl)}"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span>${escapeHtml(ctaLabel)}</span>
+          <span style="display:inline-flex;width:14px;height:14px">${ICONS.externalLink}</span>
+        </a>
+      `
+      : '';
+
+    return `
+      <article class="home-feed-card" data-home-card-id="${escapeHtml(card.id)}">
+        <div class="home-card-top">
+          <span class="home-card-badge home-card-badge--${type}">${escapeHtml(badgeText)}</span>
+          ${expiryLabel && expiryLabel !== 'Ended' ? `<span class="home-card-expiry num">${escapeHtml(expiryLabel)}</span>` : ''}
+        </div>
+        <h2 class="home-card-title">${escapeHtml(card.title)}</h2>
+        ${bodyText ? `<p class="home-card-body ${type === 'note' ? 'home-card-note-body' : ''}">${escapeHtml(bodyText)}</p>` : ''}
+        ${ytHtml}
+        ${ctaHtml}
+      </article>
+    `;
+  }
+
+  function renderDiscoverSpotlight() {
+    if (state.globalSearch.trim()) return '';
+    const nowMs = Date.now();
+    const activeCards = HOME_CARDS.filter((c) => {
+      if (!c || c.status === 'draft') return false;
+      if (c.expiresAt) {
+        const endMs = Date.parse(c.expiresAt);
+        if (!Number.isNaN(endMs) && endMs <= nowMs) return false;
+      }
+      return true;
+    });
+    const pinnedHtml = activeCards.filter((c) => c.pinned).map(renderHomeCard).join('');
+    const pollHtml = renderVotePollCard();
+    const regularHtml = activeCards.filter((c) => !c.pinned).map(renderHomeCard).join('');
+    return `${pinnedHtml}${pollHtml}${regularHtml}`;
+  }
+
   function renderVotePollCard() {
     if (!ACTIVE_POLL) return '';
-    if (state.homeFilter === 'local' || state.globalSearch.trim()) return '';
+    if (state.globalSearch.trim()) return '';
 
     const poll = ACTIVE_POLL;
     const userVote = getEffectiveUserVote(poll);
@@ -1009,29 +1073,32 @@
   }
 
   function renderDiscoverView() {
-    const onlineCount = getOnlineTracks().length;
-    const localCount = LOCAL_TRACKS.length;
     const allTracks = getAllTracks();
     const filteredTracks = getFilteredHomeTracks();
-    const searchActive = state.searchOpen || Boolean(state.globalSearch.trim());
 
     const controlsHtml = `
       <div class="music-controls-row">
-        <div class="music-chips-scroll" role="tablist" aria-label="Filter music">
-          <button type="button" class="music-chip num ${state.homeFilter === 'all' ? 'active' : ''}" data-home-filter="all">All (${allTracks.length})</button>
-          <button type="button" class="music-chip num ${state.homeFilter === 'online' ? 'active' : ''}" data-home-filter="online">RnBStar (${onlineCount})</button>
-          <button type="button" class="music-chip num ${state.homeFilter === 'local' ? 'active' : ''}" data-home-filter="local">Local (${localCount})</button>
-          <button type="button" class="music-chip" data-add-local>+ Local</button>
-          <button type="button" class="music-chip music-chip--search ${searchActive ? 'active' : ''}" data-toggle-search aria-expanded="${state.searchOpen}" aria-controls="view-search-bar">
-            ${ICONS.searchOpen}<span>Search</span>
+        <div class="music-search-bar">
+          <span class="music-search-icon" aria-hidden="true">${ICONS.searchOpen}</span>
+          <input
+            type="search"
+            id="global-search-input"
+            class="music-search-input"
+            placeholder="Search songs, artists..."
+            value="${escapeHtml(state.globalSearch)}"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Search songs and artists"
+          />
+          <button type="button" class="search-clear-btn" id="global-search-clear" aria-label="Clear search" ${state.globalSearch ? '' : 'hidden'}>
+            ${ICONS.close}
           </button>
         </div>
         <button type="button" class="music-shuffle-btn" id="home-shuffle-btn" aria-label="Shuffle play" ${filteredTracks.length ? '' : 'hidden'}>${ICONS.shuffle}</button>
       </div>
-      ${renderViewSearchBar('Filter songs, artists...')}
     `;
 
-    return `${controlsHtml}${renderVotePollCard()}<div id="view-results">${renderDiscoverResultsHtml(allTracks, filteredTracks)}</div>`;
+    return `${controlsHtml}<div id="discover-spotlight-slot">${renderDiscoverSpotlight()}</div><div id="view-results">${renderDiscoverResultsHtml(allTracks, filteredTracks)}</div>`;
   }
 
   function renderPlaylistsView() {
@@ -2056,7 +2123,6 @@
       renderLyricShareModal();
     });
     document.getElementById('lyric-share-native-btn').addEventListener('click', () => shareOrSaveLyricCard(false));
-    document.getElementById('lyric-save-png-btn').addEventListener('click', () => shareOrSaveLyricCard(true));
 
     document.getElementById('np-queue-btn').addEventListener('click', () => {
       state.showQueueModal = true;
@@ -2196,6 +2262,24 @@
     });
 
     appViewEl.addEventListener('click', (e) => {
+      const ytPlayBtn = e.target.closest('[data-yt-play]');
+      if (ytPlayBtn) {
+        const ytId = ytPlayBtn.dataset.ytPlay;
+        const ytTitle = ytPlayBtn.dataset.ytTitle || 'YouTube Video';
+        const wrap = ytPlayBtn.closest('[data-yt-container]');
+        if (wrap && /^[A-Za-z0-9_-]{11}$/.test(ytId)) {
+          const iframe = document.createElement('iframe');
+          iframe.className = 'home-yt-iframe';
+          iframe.src = `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0`;
+          iframe.title = ytTitle;
+          iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+          iframe.allowFullscreen = true;
+          wrap.innerHTML = '';
+          wrap.appendChild(iframe);
+        }
+        return;
+      }
+
       const pollVoteBtn = e.target.closest('[data-poll-vote]');
       if (pollVoteBtn) {
         submitPollVote(pollVoteBtn.dataset.pollVote);
@@ -2409,9 +2493,9 @@
           const authOpen = !document.getElementById('auth-modal-backdrop').hidden;
           closeDrawer();
           closeAuthModal();
-          if (!drawerOpen && !authOpen && state.searchOpen) {
-            state.searchOpen = false;
+          if (!drawerOpen && !authOpen && state.globalSearch.trim()) {
             state.globalSearch = '';
+            state.searchOpen = false;
             renderCurrentView();
           }
         }
@@ -2435,6 +2519,7 @@
       ARTISTS = Array.isArray(data.artists) ? data.artists : [];
       RELEASES = Array.isArray(data.releases) ? data.releases : [];
       PLAYLISTS = Array.isArray(data.playlists) ? data.playlists : [];
+      HOME_CARDS = Array.isArray(data.homeCards) ? data.homeCards : [];
       ACTIVE_POLL = data.poll || null;
     } catch (err) {
       catalogError = err?.message || 'Failed to reach catalog API';

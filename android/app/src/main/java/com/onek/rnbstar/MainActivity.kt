@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
                     state.queueOpen ||
                     state.nowPlayingOpen ||
                     state.drawerOpen ||
-                    state.searchOpen ||
+                    state.globalSearch.isNotBlank() ||
                     state.activeView != RnBView.DISCOVER
 
                 BackHandler(enabled = hasBackTarget) {

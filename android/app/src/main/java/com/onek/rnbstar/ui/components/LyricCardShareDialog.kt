@@ -103,7 +103,7 @@ fun LyricCardShareDialog(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "9:16 ready for WhatsApp Status & Instagram Stories",
+                        text = "Ready for WhatsApp Status & Instagram Stories",
                         color = RnBStarColors.TextSecondary,
                         fontSize = 12.sp
                     )
@@ -193,54 +193,31 @@ fun LyricCardShareDialog(
                 }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 44.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(RnBStarColors.Surface2)
-                        .border(1.dp, RnBStarColors.Border, RoundedCornerShape(9.dp))
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        text = "Cancel",
-                        color = RnBStarColors.TextSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1.4f)
-                        .heightIn(min = 44.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(RnBStarColors.Accent)
-                        .clickable {
-                            LyricCardGenerator.shareLyricCard(
-                                context = context,
-                                lines = selectedLines,
-                                title = request.title,
-                                artist = request.artist
-                            ).onFailure { err ->
-                                onToast(err.message ?: "Failed to share lyric card.")
-                            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(RnBStarColors.Accent)
+                    .clickable {
+                        LyricCardGenerator.shareLyricCard(
+                            context = context,
+                            lines = selectedLines,
+                            title = request.title,
+                            artist = request.artist
+                        ).onFailure { err ->
+                            onToast(err.message ?: "Failed to share lyric card.")
                         }
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        text = "Share Card",
-                        color = RnBStarColors.AccentInk,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = "Share Card",
+                    color = RnBStarColors.AccentInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

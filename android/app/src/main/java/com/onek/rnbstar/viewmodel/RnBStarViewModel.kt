@@ -12,6 +12,7 @@ import com.onek.rnbstar.data.LocalAudioRepository
 import com.onek.rnbstar.data.LyricShareRequest
 import com.onek.rnbstar.data.MusicSourceFilter
 import com.onek.rnbstar.data.RnBArtist
+import com.onek.rnbstar.data.RnBHomeCard
 import com.onek.rnbstar.data.RnBPlaylist
 import com.onek.rnbstar.data.RnBPoll
 import com.onek.rnbstar.data.RnBRelease
@@ -43,6 +44,7 @@ data class RnBStarUiState(
     val releases: List<RnBRelease> = emptyList(),
     val playlists: List<RnBPlaylist> = emptyList(),
     val activePoll: RnBPoll? = null,
+    val homeCards: List<RnBHomeCard> = emptyList(),
     val pollVoting: Boolean = false,
     val pendingPollVoteOption: String? = null,
     val lyricShareRequest: LyricShareRequest? = null,
@@ -100,6 +102,7 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
                 releases = cached?.releases.orEmpty(),
                 playlists = cached?.playlists.orEmpty(),
                 activePoll = mergedCachedPoll,
+                homeCards = cached?.homeCards.orEmpty(),
                 dailyNotificationsEnabled = dailyNotif,
                 downloadHistory = downloads,
                 userHandle = savedHandle,
@@ -159,6 +162,7 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
                             releases = catalog.releases,
                             playlists = catalog.playlists,
                             activePoll = mergedPoll,
+                            homeCards = catalog.homeCards,
                             isLoading = false,
                             isRefreshing = false,
                             catalogError = null
@@ -194,6 +198,7 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
                             releases = catalog.releases,
                             playlists = catalog.playlists,
                             activePoll = mergedPoll,
+                            homeCards = catalog.homeCards,
                             isLoading = false,
                             isRefreshing = false,
                             catalogError = null
@@ -659,7 +664,7 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
                 setDrawerOpen(false)
                 true
             }
-            cur.searchOpen -> {
+            cur.globalSearch.isNotBlank() || cur.searchOpen -> {
                 _state.update { it.copy(searchOpen = false, globalSearch = "") }
                 true
             }

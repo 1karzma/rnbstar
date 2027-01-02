@@ -152,11 +152,26 @@ data class LyricShareRequest(
     val preselectedIndices: List<Int> = emptyList()
 )
 
+data class RnBHomeCard(
+    val id: String,
+    val cardType: String = "note",
+    val badge: String = "",
+    val title: String,
+    val body: String = "",
+    val linkUrl: String = "",
+    val linkLabel: String = "",
+    val status: String = "published",
+    val pinned: Boolean = false,
+    val sortOrder: Int = 0,
+    val expiresAt: String = ""
+)
+
 data class CatalogResponse(
     val artists: List<RnBArtist>,
     val releases: List<RnBRelease>,
     val playlists: List<RnBPlaylist> = emptyList(),
-    val poll: RnBPoll? = null
+    val poll: RnBPoll? = null,
+    val homeCards: List<RnBHomeCard> = emptyList()
 )
 
 object RnBStarJsonCodec {
@@ -274,11 +289,37 @@ object RnBStarJsonCodec {
 
         val poll = root.optJSONObject("poll")?.let { decodePoll(it) }
 
+        val homeCardsArr = root.optJSONArray("homeCards") ?: JSONArray()
+        val homeCards = buildList {
+            for (i in 0 until homeCardsArr.length()) {
+                val cObj = homeCardsArr.optJSONObject(i) ?: continue
+                val id = optCleanString(cObj, "id")
+                val title = optCleanString(cObj, "title")
+                if (id.isEmpty() || title.isEmpty()) continue
+                add(
+                    RnBHomeCard(
+                        id = id,
+                        cardType = optCleanString(cObj, "cardType").lowercase().ifEmpty { "note" },
+                        badge = optCleanString(cObj, "badge"),
+                        title = title,
+                        body = optCleanString(cObj, "body"),
+                        linkUrl = optCleanString(cObj, "linkUrl"),
+                        linkLabel = optCleanString(cObj, "linkLabel"),
+                        status = optCleanString(cObj, "status").ifEmpty { "published" },
+                        pinned = cObj.optBoolean("pinned", false),
+                        sortOrder = cObj.optInt("sortOrder", i),
+                        expiresAt = optCleanString(cObj, "expiresAt")
+                    )
+                )
+            }
+        }
+
         return CatalogResponse(
             artists = artists,
             releases = releases,
             playlists = playlists,
-            poll = poll
+            poll = poll,
+            homeCards = homeCards
         )
     }
 
@@ -543,6 +584,22 @@ object RnBStarDomain {
                 "${mins}m left"
             }
         }
+    }
+
+    fun extractYouTubeVideoId(url: String): String? {
+        val raw = url.trim()
+        if (raw.isEmpty()) return null
+        val patterns = listOf(
+            Regex("""(?:https?://)?(?:www\.|m\.)?youtube\.com/watch\?[^#\s]*v=([A-Za-z0-9_-]{11})"""),
+            Regex("""(?:https?://)?youtu\.be/([A-Za-z0-9_-]{11})"""),
+            Regex("""(?:https?://)?(?:www\.|m\.)?youtube\.com/shorts/([A-Za-z0-9_-]{11})"""),
+            Regex("""(?:https?://)?(?:www\.|m\.)?youtube\.com/embed/([A-Za-z0-9_-]{11})""")
+        )
+        for (p in patterns) {
+            val match = p.find(raw)
+            if (match != null) return match.groupValues[1]
+        }
+        return null
     }
 
     fun resolvePlaylistTracks(

@@ -33,6 +33,8 @@ const ALLOWED_EXTENSIONS = new Set(['flac']);
 const ALLOWED_MESSAGE_STATUSES = new Set(['new', 'read', 'resolved']);
 const ALLOWED_POLL_STATUSES = new Set(['open', 'closed', 'archived']);
 const ALLOWED_POLL_OPTIONS = new Set(['A', 'B']);
+const ALLOWED_HOME_CARD_TYPES = new Set(['note', 'promo', 'video', 'announcement']);
+const ALLOWED_CARD_STATUSES = new Set(['draft', 'published']);
 
 const CONTENT_TYPES = {
   flac: 'audio/flac',
@@ -290,9 +292,10 @@ async function fetchCatalogData(env, origin, includeDrafts = false, voterHandle 
     ? null
     : new Set((releasesRes.results || []).map((r) => r.id));
 
-  const [{ playlists, releaseToPlaylists }, polls] = await Promise.all([
+  const [{ playlists, releaseToPlaylists }, polls, homeCards] = await Promise.all([
     fetchPlaylists(env, allowedReleaseIds),
     fetchPollsWithCounts(env, voterHandle, !includeDrafts),
+    fetchHomeCards(env, includeDrafts),
   ]);
 
   const releases = (releasesRes.results || []).map((r) => {
@@ -328,9 +331,123 @@ async function fetchCatalogData(env, origin, includeDrafts = false, voterHandle 
 
   const poll = polls.find((p) => p.status === 'open') || polls.find((p) => p.status === 'closed') || null;
   if (includeDrafts) {
-    return { artists, releases, playlists, polls, poll, stats };
+    return { artists, releases, playlists, polls, poll, homeCards, stats };
   }
-  return { artists, releases, playlists, poll, stats };
+  return { artists, releases, playlists, poll, homeCards, stats };
+}
+
+function validateHttpUrl(raw) {
+  const s = String(raw ?? '').trim().slice(0, 500);
+  if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+async function fetchHomeCards(env, includeDrafts = false) {
+  const query = includeDrafts
+    ? 'SELECT * FROM home_cards ORDER BY pinned DESC, sort_order ASC, updated_at DESC LIMIT 100'
+    : "SELECT * FROM home_cards WHERE status = 'published' AND (expires_at = '' OR expires_at > ?) ORDER BY pinned DESC, sort_order ASC, updated_at DESC LIMIT 20";
+  const stmt = includeDrafts
+    ? env.DB.prepare(query)
+    : env.DB.prepare(query).bind(new Date().toISOString());
+  const res = await stmt.all();
+  return (res.results || []).map((row) => ({
+    id: row.id,
+    cardType: row.card_type || 'note',
+    badge: row.badge || '',
+    title: row.title || '',
+    body: row.body || '',
+    linkUrl: row.link_url || '',
+    linkLabel: row.link_label || '',
+    status: row.status || 'published',
+    pinned: Boolean(row.pinned),
+    sortOrder: Number(row.sort_order ?? 0),
+    expiresAt: row.expires_at || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+}
+
+async function saveHomeCard(request, env, existingId = null) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return errorResponse('Invalid JSON body', 400, env);
+  }
+
+  const cardType = String(body?.cardType || 'note').trim().toLowerCase();
+  if (!ALLOWED_HOME_CARD_TYPES.has(cardType)) {
+    return errorResponse('cardType must be note, promo, video, or announcement', 400, env);
+  }
+  const title = String(body?.title || '').trim().slice(0, 120);
+  if (!title) return errorResponse('Card title is required', 400, env);
+
+  const badge = String(body?.badge || '').trim().slice(0, 32);
+  const cardBody = String(body?.body || '').trim().slice(0, 1000);
+  const linkUrl = validateHttpUrl(body?.linkUrl);
+  if (linkUrl === null) {
+    return errorResponse('Link URL must start with http:// or https://', 400, env);
+  }
+  const linkLabel = String(body?.linkLabel || '').trim().slice(0, 50);
+  const status = String(body?.status || 'published').trim().toLowerCase();
+  if (!ALLOWED_CARD_STATUSES.has(status)) {
+    return errorResponse('Status must be draft or published', 400, env);
+  }
+  const pinned = body?.pinned ? 1 : 0;
+  const sortOrder = Number.isFinite(Number(body?.sortOrder)) ? Math.round(Number(body.sortOrder)) : 10;
+
+  let expiresAt = '';
+  if (body?.durationHours !== undefined && body?.durationHours !== null && body?.durationHours !== '') {
+    const hours = Number(body.durationHours);
+    if (!Number.isFinite(hours) || hours < 1 || hours > 2160) {
+      return errorResponse('Duration must be between 1 hour and 90 days (2160 hours).', 400, env);
+    }
+    expiresAt = new Date(Date.now() + Math.round(hours * 3600 * 1000)).toISOString();
+  } else if (body?.expiresAt !== undefined) {
+    const parsedEnd = parseIsoEndTime(body.expiresAt);
+    if (parsedEnd === null) {
+      return errorResponse('Invalid expiresAt date/time', 400, env);
+    }
+    expiresAt = parsedEnd;
+  }
+
+  const cardId = existingId || String(body?.id || '').trim() || generateId('card', title);
+  const now = new Date().toISOString();
+
+  await env.DB.prepare(
+    `INSERT INTO home_cards (id, card_type, badge, title, body, link_url, link_label, status, pinned, sort_order, expires_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       card_type = excluded.card_type,
+       badge = excluded.badge,
+       title = excluded.title,
+       body = excluded.body,
+       link_url = excluded.link_url,
+       link_label = excluded.link_label,
+       status = excluded.status,
+       pinned = excluded.pinned,
+       sort_order = excluded.sort_order,
+       expires_at = excluded.expires_at,
+       updated_at = excluded.updated_at`
+  )
+    .bind(cardId, cardType, badge, title, cardBody, linkUrl, linkLabel, status, pinned, sortOrder, expiresAt, now, now)
+    .run();
+
+  const homeCards = await fetchHomeCards(env, true);
+  const saved = homeCards.find((c) => c.id === cardId) || null;
+  return jsonResponse({ card: saved, homeCards }, existingId ? 200 : 201, env);
+}
+
+async function deleteHomeCard(env, cardId) {
+  await env.DB.prepare('DELETE FROM home_cards WHERE id = ?').bind(cardId).run();
+  return jsonResponse({ deleted: true, id: cardId }, 200, env);
 }
 
 async function handleMediaRequest(request, env, rawKey) {
@@ -984,6 +1101,7 @@ export default {
             releases: data.releases,
             playlists: data.playlists,
             poll: data.poll,
+            homeCards: data.homeCards,
           },
           200,
           env
@@ -1077,6 +1195,25 @@ export default {
         if (request.method === 'DELETE' && pathname.startsWith('/api/admin/polls/')) {
           const id = decodeURIComponent(pathname.slice('/api/admin/polls/'.length));
           return await deletePoll(env, id);
+        }
+
+        if (request.method === 'GET' && pathname === '/api/admin/home-cards') {
+          const homeCards = await fetchHomeCards(env, true);
+          return jsonResponse({ homeCards }, 200, env);
+        }
+
+        if (request.method === 'POST' && pathname === '/api/admin/home-cards') {
+          return await saveHomeCard(request, env, null);
+        }
+
+        if (request.method === 'PUT' && pathname.startsWith('/api/admin/home-cards/')) {
+          const id = decodeURIComponent(pathname.slice('/api/admin/home-cards/'.length));
+          return await saveHomeCard(request, env, id);
+        }
+
+        if (request.method === 'DELETE' && pathname.startsWith('/api/admin/home-cards/')) {
+          const id = decodeURIComponent(pathname.slice('/api/admin/home-cards/'.length));
+          return await deleteHomeCard(env, id);
         }
 
         if (request.method === 'GET' && pathname === '/api/admin/messages') {
