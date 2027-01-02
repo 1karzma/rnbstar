@@ -914,6 +914,29 @@
     return null;
   }
 
+  function formatPollTimeRemaining(endsAtIso) {
+    const raw = String(endsAtIso || '').trim();
+    if (!raw) return null;
+    const endMs = Date.parse(raw);
+    if (Number.isNaN(endMs)) return null;
+    const diffMs = endMs - Date.now();
+    if (diffMs <= 0) return 'Ended';
+    const hourMs = 3600 * 1000;
+    const dayMs = 24 * hourMs;
+    if (diffMs >= dayMs) {
+      const days = Math.floor(diffMs / dayMs);
+      const hours = Math.floor((diffMs % dayMs) / hourMs);
+      return hours > 0 ? `${days}d ${hours}h left` : `${days}d left`;
+    }
+    if (diffMs >= hourMs) {
+      const hours = Math.floor(diffMs / hourMs);
+      const mins = Math.floor((diffMs % hourMs) / 60000);
+      return mins > 0 ? `${hours}h ${mins}m left` : `${hours}h left`;
+    }
+    const mins = Math.max(1, Math.ceil(diffMs / 60000));
+    return `${mins}m left`;
+  }
+
   function renderVotePollCard() {
     if (!ACTIVE_POLL) return '';
     if (state.homeFilter === 'local' || state.globalSearch.trim()) return '';
@@ -925,17 +948,25 @@
     const vb = Number(poll.votesB || 0);
     const pctA = total > 0 ? Math.round((va / total) * 100) : 0;
     const pctB = total > 0 ? 100 - pctA : 0;
-    const isClosed = poll.status === 'closed';
+    const timeLeft = formatPollTimeRemaining(poll.endsAt);
+    const isClosed = poll.status === 'closed' || timeLeft === 'Ended';
     const showResults = Boolean(userVote) || isClosed;
     const winnerRel = poll.winnerReleaseId ? getRelease(poll.winnerReleaseId) : null;
 
     const badgeClass = isClosed ? 'winner' : userVote ? 'voted' : 'open';
     const badgeLabel = isClosed ? (poll.winnerOption ? 'WINNER' : 'CLOSED') : userVote ? 'VOTED' : 'OPEN';
     const subtitle = userVote && !isClosed
-      ? 'Vote counted • Come back tomorrow to hear the winner'
+      ? timeLeft
+        ? `Vote counted • ${timeLeft} — check back to hear the winner`
+        : 'Vote counted • Check back when voting closes to hear the winner'
       : isClosed && poll.winnerOption
       ? `Winner: ${poll.winnerOption === 'A' ? poll.optionA : poll.optionB}`
-      : poll.subtitle || 'Tap once to vote — come back tomorrow to hear the winner';
+      : poll.subtitle || 'Tap once to vote — check back when voting closes to hear the winner';
+
+    const metaParts = [];
+    if (!isClosed && timeLeft) metaParts.push(timeLeft);
+    if (total > 0) metaParts.push(`${total} vote${total === 1 ? '' : 's'}`);
+    const headerMeta = metaParts.join(' • ');
 
     const renderOpt = (optKey, label, count, pct) => {
       const isSelected = userVote === optKey;
@@ -960,7 +991,7 @@
         <div class="vote-poll-top">
           <span class="vote-poll-kicker">MUSIC VIDEO VOTE</span>
           <span class="vote-status-pill ${badgeClass}">${badgeLabel}</span>
-          ${total > 0 ? `<span class="vote-poll-total num">${total} vote${total === 1 ? '' : 's'}</span>` : ''}
+          ${headerMeta ? `<span class="vote-poll-total num">${escapeHtml(headerMeta)}</span>` : ''}
         </div>
         <h2 class="vote-poll-title">${escapeHtml(poll.question)}</h2>
         <p class="vote-poll-sub">${escapeHtml(subtitle)}</p>
@@ -1463,7 +1494,14 @@
       const chosen = data.poll?.userVote || option;
       state.pollVotes[poll.id] = { handle: handle.toLowerCase(), option: chosen };
       persistState();
-      showToast(data.alreadyVoted ? 'You already voted in this poll.' : 'Vote counted! Come back tomorrow for the winner.');
+      const timeLeft = formatPollTimeRemaining(ACTIVE_POLL?.endsAt);
+      showToast(
+        data.alreadyVoted
+          ? 'You already voted in this poll.'
+          : timeLeft && timeLeft !== 'Ended'
+          ? `Vote counted! ${timeLeft} — check back for the winner.`
+          : 'Vote counted! Check back when voting closes for the winner.'
+      );
     } catch (err) {
       showToast(err?.message || 'Could not record vote. Try again.');
     } finally {

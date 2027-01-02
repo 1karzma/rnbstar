@@ -241,15 +241,20 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
                 .onSuccess { (updatedPoll, alreadyVoted) ->
                     val chosen = updatedPoll?.userVote ?: normalizedOpt
                     storage.saveLocalPollVote(poll.id, handle, chosen)
+                    val mergedPoll = updatedPoll ?: _state.value.activePoll?.copy(userVote = chosen)
                     _state.update {
                         it.copy(
                             pollVoting = false,
-                            activePoll = updatedPoll ?: it.activePoll?.copy(userVote = chosen)
+                            activePoll = mergedPoll
                         )
                     }
+                    val timeLeft = mergedPoll?.endsAt?.let { end -> RnBStarDomain.formatPollTimeRemaining(end) }
                     showToast(
-                        if (alreadyVoted) "You already voted in this poll."
-                        else "Vote counted! Come back tomorrow for the winner."
+                        when {
+                            alreadyVoted -> "You already voted in this poll."
+                            timeLeft != null && timeLeft != "Ended" -> "Vote counted! $timeLeft — check back for the winner."
+                            else -> "Vote counted! Check back when voting closes for the winner."
+                        }
                     )
                 }
                 .onFailure { err ->

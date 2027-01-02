@@ -139,7 +139,45 @@ async function fetchPlaylists(env, allowedReleaseIds = null) {
   return { playlists, releaseToPlaylists };
 }
 
+function parseIsoEndTime(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString();
+}
+
+async function autoCloseExpiredPolls(env) {
+  const nowIso = new Date().toISOString();
+  const expiredRes = await env.DB.prepare(
+    "SELECT id, winner_option FROM polls WHERE status = 'open' AND ends_at != '' AND ends_at <= ?"
+  )
+    .bind(nowIso)
+    .all();
+
+  const expired = expiredRes.results || [];
+  for (const row of expired) {
+    const countsRes = await env.DB.prepare(
+      'SELECT option_choice, COUNT(*) AS cnt FROM poll_votes WHERE poll_id = ? GROUP BY option_choice'
+    )
+      .bind(row.id)
+      .all();
+    let votesA = 0;
+    let votesB = 0;
+    for (const c of countsRes.results || []) {
+      if (c.option_choice === 'A') votesA = Number(c.cnt || 0);
+      if (c.option_choice === 'B') votesB = Number(c.cnt || 0);
+    }
+    const winner = row.winner_option || (votesA > votesB ? 'A' : votesB > votesA ? 'B' : '');
+    await env.DB.prepare("UPDATE polls SET status = 'closed', winner_option = ?, updated_at = ? WHERE id = ?")
+      .bind(winner, nowIso, row.id)
+      .run();
+  }
+}
+
 async function fetchPollsWithCounts(env, voterHandle = '', onlyActive = false) {
+  await autoCloseExpiredPolls(env);
+
   const pollsQuery = onlyActive
     ? `SELECT * FROM polls
        WHERE status IN ('open', 'closed')
@@ -185,7 +223,7 @@ async function fetchPollsWithCounts(env, voterHandle = '', onlyActive = false) {
     return {
       id: row.id,
       question: row.question,
-      subtitle: row.subtitle || 'Tap once to vote — come back tomorrow to hear the winner',
+      subtitle: row.subtitle || 'Tap once to vote — check back when voting closes to hear the winner',
       optionA: row.option_a,
       optionB: row.option_b,
       votesA: counts.A,
@@ -713,6 +751,8 @@ async function submitPollVote(request, env) {
   if (!ALLOWED_POLL_OPTIONS.has(option)) return errorResponse('Option must be A or B', 400, env);
   if (!voterKey) return errorResponse('Please sign in to vote.', 401, env);
 
+  await autoCloseExpiredPolls(env);
+
   const pollRow = await env.DB.prepare('SELECT id, status FROM polls WHERE id = ?').bind(pollId).first();
   if (!pollRow) return errorResponse('Poll not found', 404, env);
   if (pollRow.status !== 'open') return errorResponse('Voting is closed for this poll.', 409, env);
@@ -750,15 +790,29 @@ async function savePoll(request, env, existingId = null) {
 
   const question = String(body?.question || '').trim().slice(0, 120);
   const subtitle =
-    String(body?.subtitle || 'Tap once to vote — come back tomorrow to hear the winner')
+    String(body?.subtitle || 'Tap once to vote — check back when voting closes to hear the winner')
       .trim()
-      .slice(0, 180) || 'Tap once to vote — come back tomorrow to hear the winner';
+      .slice(0, 180) || 'Tap once to vote — check back when voting closes to hear the winner';
   const optionA = String(body?.optionA || '').trim().slice(0, 80);
   const optionB = String(body?.optionB || '').trim().slice(0, 80);
   const status = String(body?.status || 'open').trim().toLowerCase();
   const winnerOption = String(body?.winnerOption || '').trim().toUpperCase();
   const winnerReleaseId = String(body?.winnerReleaseId || '').trim();
-  const endsAt = String(body?.endsAt || '').trim();
+
+  let endsAt = '';
+  if (body?.durationHours !== undefined && body?.durationHours !== null && body?.durationHours !== '') {
+    const hours = Number(body.durationHours);
+    if (!Number.isFinite(hours) || hours < 1 || hours > 2160) {
+      return errorResponse('Duration must be between 1 hour and 90 days (2160 hours).', 400, env);
+    }
+    endsAt = new Date(Date.now() + Math.round(hours * 3600 * 1000)).toISOString();
+  } else if (body?.endsAt !== undefined) {
+    const parsedEnd = parseIsoEndTime(body.endsAt);
+    if (parsedEnd === null) {
+      return errorResponse('Invalid endsAt date/time', 400, env);
+    }
+    endsAt = parsedEnd;
+  }
 
   if (!question) return errorResponse('Poll question is required', 400, env);
   if (!optionA || !optionB) return errorResponse('Both Option A and Option B are required', 400, env);

@@ -516,6 +516,35 @@ object RnBStarDomain {
         return null
     }
 
+    fun formatPollTimeRemaining(
+        endsAtIso: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): String? {
+        val raw = endsAtIso.trim()
+        if (raw.isEmpty()) return null
+        val endMs = runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull() ?: return null
+        val diffMs = endMs - nowMs
+        if (diffMs <= 0L) return "Ended"
+        val hourMs = 3_600_000L
+        val dayMs = 24L * hourMs
+        return when {
+            diffMs >= dayMs -> {
+                val days = diffMs / dayMs
+                val hours = (diffMs % dayMs) / hourMs
+                if (hours > 0L) "${days}d ${hours}h left" else "${days}d left"
+            }
+            diffMs >= hourMs -> {
+                val hours = diffMs / hourMs
+                val mins = (diffMs % hourMs) / 60_000L
+                if (mins > 0L) "${hours}h ${mins}m left" else "${hours}h left"
+            }
+            else -> {
+                val mins = max(1L, (diffMs + 59_999L) / 60_000L)
+                "${mins}m left"
+            }
+        }
+    }
+
     fun resolvePlaylistTracks(
         playlist: RnBPlaylist,
         artists: List<RnBArtist>,

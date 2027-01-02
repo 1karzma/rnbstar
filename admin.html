@@ -849,7 +849,7 @@
           </div>
           <div class="field">
             <label for="poll-subtitle-input">Subtitle</label>
-            <input type="text" id="poll-subtitle-input" class="input" value="Tap once to vote — come back tomorrow to hear the winner" />
+            <input type="text" id="poll-subtitle-input" class="input" value="Tap once to vote — check back when voting closes to hear the winner" />
           </div>
           <div class="field-row">
             <div class="field">
@@ -860,6 +860,26 @@
               <label for="poll-option-b-input">Option B *</label>
               <input type="text" id="poll-option-b-input" class="input" placeholder="Song B" required />
             </div>
+          </div>
+          <div class="field">
+            <label for="poll-duration-select">Poll Duration</label>
+            <select id="poll-duration-select" class="select">
+              <option value="6">6 Hours</option>
+              <option value="12">12 Hours</option>
+              <option value="24" selected>1 Day (24 hours)</option>
+              <option value="48">2 Days</option>
+              <option value="72">3 Days</option>
+              <option value="120">5 Days</option>
+              <option value="168">7 Days (1 week)</option>
+              <option value="336">14 Days (2 weeks)</option>
+              <option value="custom">Custom end date &amp; time</option>
+              <option value="none">No auto-end (manual close)</option>
+            </select>
+          </div>
+          <div class="field hidden" id="poll-custom-end-wrap">
+            <label for="poll-ends-at-input">End Date &amp; Time (local)</label>
+            <input type="datetime-local" id="poll-ends-at-input" class="input" />
+            <div class="rel-sub" id="poll-ends-hint" style="margin-top:4px"></div>
           </div>
           <div class="field-row">
             <div class="field">
@@ -1390,6 +1410,59 @@
             .join('');
       }
 
+      function toDatetimeLocalValue(iso) {
+        if (!iso) return '';
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return '';
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      function formatPollEndLabel(poll) {
+        if (!poll?.endsAt) return 'Manual close';
+        const endDate = new Date(poll.endsAt);
+        if (Number.isNaN(endDate.getTime())) return 'Manual close';
+        const formatted = endDate.toLocaleString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        const diffMs = endDate.getTime() - Date.now();
+        if (diffMs <= 0 || poll.status === 'closed') {
+          return `Ended ${formatted}`;
+        }
+        const hourMs = 3600 * 1000;
+        const dayMs = 24 * hourMs;
+        let left = '';
+        if (diffMs >= dayMs) {
+          const days = Math.floor(diffMs / dayMs);
+          const hours = Math.floor((diffMs % dayMs) / hourMs);
+          left = hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+        } else if (diffMs >= hourMs) {
+          const hours = Math.floor(diffMs / hourMs);
+          const mins = Math.floor((diffMs % hourMs) / 60000);
+          left = mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+        } else {
+          left = `${Math.max(1, Math.ceil(diffMs / 60000))}m`;
+        }
+        return `Ends in ${left} (${formatted})`;
+      }
+
+      function syncPollDurationUI(hintText = '') {
+        const sel = $('poll-duration-select');
+        const wrap = $('poll-custom-end-wrap');
+        const input = $('poll-ends-at-input');
+        const hint = $('poll-ends-hint');
+        if (!sel || !wrap) return;
+        const isCustom = sel.value === 'custom';
+        wrap.classList.toggle('hidden', !isCustom);
+        if (isCustom && input && !input.value) {
+          input.value = toDatetimeLocalValue(new Date(Date.now() + 48 * 3600 * 1000).toISOString());
+        }
+        if (hint) hint.textContent = hintText || (isCustom ? 'Poll will close automatically at this local date and time.' : '');
+      }
+
       function renderPollsTable() {
         const label = $('polls-count-label');
         if (label) label.textContent = `${state.polls.length} poll${state.polls.length === 1 ? '' : 's'}`;
@@ -1413,11 +1486,13 @@
             const winnerNote = p.winnerOption
               ? `<div class="rel-sub" style="color:var(--green);margin-top:3px">Winner: ${escapeHtml(p.winnerOption === 'A' ? p.optionA : p.optionB)}</div>`
               : '';
+            const endNote = `<div class="rel-sub num" style="margin-top:2px">${escapeHtml(formatPollEndLabel(p))}</div>`;
             return `
               <tr>
                 <td>
                   <div class="rel-title">${escapeHtml(p.question)}</div>
                   <div class="rel-sub">${escapeHtml(p.optionA)} vs ${escapeHtml(p.optionB)}</div>
+                  ${endNote}
                   ${winnerNote}
                 </td>
                 <td>
@@ -1446,9 +1521,12 @@
         $('poll-save-btn').textContent = 'Save Poll';
         $('poll-cancel-edit-btn').classList.add('hidden');
         $('poll-question-input').value = 'Next Music Video Vote';
-        $('poll-subtitle-input').value = 'Tap once to vote — come back tomorrow to hear the winner';
+        $('poll-subtitle-input').value = 'Tap once to vote — check back when voting closes to hear the winner';
         $('poll-option-a-input').value = '';
         $('poll-option-b-input').value = '';
+        $('poll-duration-select').value = '24';
+        $('poll-ends-at-input').value = '';
+        syncPollDurationUI();
         $('poll-status-select').value = 'open';
         $('poll-winner-option-select').value = '';
         renderPollWinnerDropdown('');
@@ -2030,21 +2108,39 @@
         }
       });
 
+      $('poll-duration-select').addEventListener('change', () => syncPollDurationUI());
+
       $('poll-cancel-edit-btn').addEventListener('click', resetPollForm);
 
       $('poll-form').addEventListener('submit', async (e) => {
         e.preventDefault();
+        const durationChoice = $('poll-duration-select').value;
+        const payload = {
+          question: $('poll-question-input').value.trim(),
+          subtitle: $('poll-subtitle-input').value.trim(),
+          optionA: $('poll-option-a-input').value.trim(),
+          optionB: $('poll-option-b-input').value.trim(),
+          status: $('poll-status-select').value,
+          winnerOption: $('poll-winner-option-select').value,
+          winnerReleaseId: $('poll-winner-release-select').value,
+        };
+
+        if (durationChoice === 'none') {
+          payload.endsAt = '';
+        } else if (durationChoice === 'custom') {
+          const rawLocal = $('poll-ends-at-input').value;
+          const parsedDate = rawLocal ? new Date(rawLocal) : null;
+          if (!parsedDate || Number.isNaN(parsedDate.getTime())) {
+            toast('Please choose a valid end date and time.');
+            return;
+          }
+          payload.endsAt = parsedDate.toISOString();
+        } else {
+          payload.durationHours = Number(durationChoice);
+        }
+
         $('poll-save-btn').disabled = true;
         try {
-          const payload = {
-            question: $('poll-question-input').value.trim(),
-            subtitle: $('poll-subtitle-input').value.trim(),
-            optionA: $('poll-option-a-input').value.trim(),
-            optionB: $('poll-option-b-input').value.trim(),
-            status: $('poll-status-select').value,
-            winnerOption: $('poll-winner-option-select').value,
-            winnerReleaseId: $('poll-winner-release-select').value,
-          };
           if (state.editingPollId) {
             await apiFetch(`/api/admin/polls/${encodeURIComponent(state.editingPollId)}`, {
               method: 'PUT',
@@ -2090,6 +2186,7 @@
                 status: 'closed',
                 winnerOption: autoWinner,
                 winnerReleaseId: p.winnerReleaseId || '',
+                endsAt: p.endsAt || '',
               }),
             });
             await loadAdminCatalog();
@@ -2114,6 +2211,15 @@
           $('poll-subtitle-input').value = p.subtitle || '';
           $('poll-option-a-input').value = p.optionA || '';
           $('poll-option-b-input').value = p.optionB || '';
+          if (p.endsAt) {
+            $('poll-duration-select').value = 'custom';
+            $('poll-ends-at-input').value = toDatetimeLocalValue(p.endsAt);
+            syncPollDurationUI(`Current schedule: ${formatPollEndLabel(p)}`);
+          } else {
+            $('poll-duration-select').value = 'none';
+            $('poll-ends-at-input').value = '';
+            syncPollDurationUI();
+          }
           $('poll-status-select').value = p.status || 'open';
           $('poll-winner-option-select').value = p.winnerOption || '';
           renderPollWinnerDropdown(p.winnerReleaseId || '');

@@ -290,4 +290,31 @@ class RnBStarModelsTest {
         assertEquals(20, poll.totalVotes)
         assertEquals("A", poll.userVote)
     }
+
+    @Test
+    fun formatsPollRemainingTimeAcrossDurations() {
+        val now = java.time.Instant.parse("2027-01-02T09:00:00Z").toEpochMilli()
+        assertEquals(
+            "3d 4h left",
+            RnBStarDomain.formatPollTimeRemaining("2027-01-05T13:00:00Z", now)
+        )
+        assertEquals(
+            "2d left",
+            RnBStarDomain.formatPollTimeRemaining("2027-01-04T09:00:00Z", now)
+        )
+        assertEquals(
+            "5h 30m left",
+            RnBStarDomain.formatPollTimeRemaining("2027-01-02T14:30:00Z", now)
+        )
+        assertEquals(
+            "15m left",
+            RnBStarDomain.formatPollTimeRemaining("2027-01-02T09:15:00Z", now)
+        )
+        assertEquals(
+            "Ended",
+            RnBStarDomain.formatPollTimeRemaining("2027-01-02T08:59:59Z", now)
+        )
+        assertNull(RnBStarDomain.formatPollTimeRemaining("", now))
+        assertNull(RnBStarDomain.formatPollTimeRemaining("not-a-date", now))
+    }
 }

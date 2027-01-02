@@ -629,7 +629,8 @@ private fun MusicVideoVoteCard(
     modifier: Modifier = Modifier
 ) {
     val userVote = poll.userVote?.uppercase()?.takeIf { it == "A" || it == "B" }
-    val isClosed = poll.status == "closed"
+    val timeLeft = RnBStarDomain.formatPollTimeRemaining(poll.endsAt)
+    val isClosed = poll.status == "closed" || timeLeft == "Ended"
     val showResults = userVote != null || isClosed
     val total = poll.totalVotes.coerceAtLeast(0)
     val pctA = if (total > 0) ((poll.votesA * 100f) / total).toInt() else 0
@@ -643,11 +644,17 @@ private fun MusicVideoVoteCard(
     }
     val badgeColor = if (isClosed || userVote != null) RnBStarColors.Green else RnBStarColors.Accent
     val subtitle = when {
-        userVote != null && !isClosed -> "Vote counted • Come back tomorrow to hear the winner"
+        userVote != null && !isClosed ->
+            if (timeLeft != null) "Vote counted • $timeLeft — check back to hear the winner"
+            else "Vote counted • Check back when voting closes to hear the winner"
         isClosed && poll.winnerOption == "A" -> "Winner: ${poll.optionA}"
         isClosed && poll.winnerOption == "B" -> "Winner: ${poll.optionB}"
         else -> poll.subtitle
     }
+    val headerMeta = buildList {
+        if (!isClosed && timeLeft != null) add(timeLeft)
+        if (total > 0) add("$total vote${if (total == 1) "" else "s"}")
+    }.joinToString(" • ")
 
     Column(
         modifier = modifier
@@ -685,11 +692,13 @@ private fun MusicVideoVoteCard(
                 )
             }
             Spacer(modifier = Modifier.weight(1f))
-            if (total > 0) {
+            if (headerMeta.isNotEmpty()) {
                 Text(
-                    text = "$total vote${if (total == 1) "" else "s"}",
+                    text = headerMeta,
                     color = RnBStarColors.TextSecondary,
                     fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = TextStyle(fontSize = 11.sp).tabular()
                 )
             }
