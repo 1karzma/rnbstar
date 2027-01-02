@@ -957,11 +957,11 @@
     const badgeLabel = isClosed ? (poll.winnerOption ? 'WINNER' : 'CLOSED') : userVote ? 'VOTED' : 'OPEN';
     const subtitle = userVote && !isClosed
       ? timeLeft
-        ? `Vote counted • ${timeLeft} — check back to hear the winner`
-        : 'Vote counted • Check back when voting closes to hear the winner'
+        ? `Vote counted • ${timeLeft} — check back to see the winner`
+        : 'Vote counted • Check back when voting closes to see the winner'
       : isClosed && poll.winnerOption
       ? `Winner: ${poll.winnerOption === 'A' ? poll.optionA : poll.optionB}`
-      : poll.subtitle || 'Tap once to vote — check back when voting closes to hear the winner';
+      : poll.subtitle || 'Tap once to vote — check back when voting closes to see the winner';
 
     const metaParts = [];
     if (!isClosed && timeLeft) metaParts.push(timeLeft);

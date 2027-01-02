@@ -845,11 +845,11 @@
           <h2 class="panel-title" id="poll-form-title" style="margin-bottom:14px">New Music Video Vote</h2>
           <div class="field">
             <label for="poll-question-input">Question *</label>
-            <input type="text" id="poll-question-input" class="input" value="Next Music Video Vote" required />
+            <input type="text" id="poll-question-input" class="input" value="Which music video do you want to see?" required />
           </div>
           <div class="field">
             <label for="poll-subtitle-input">Subtitle</label>
-            <input type="text" id="poll-subtitle-input" class="input" value="Tap once to vote — check back when voting closes to hear the winner" />
+            <input type="text" id="poll-subtitle-input" class="input" value="Tap once to vote — check back when voting closes to see the winner" />
           </div>
           <div class="field-row">
             <div class="field">
@@ -1520,8 +1520,8 @@
         $('poll-form-title').textContent = 'New Music Video Vote';
         $('poll-save-btn').textContent = 'Save Poll';
         $('poll-cancel-edit-btn').classList.add('hidden');
-        $('poll-question-input').value = 'Next Music Video Vote';
-        $('poll-subtitle-input').value = 'Tap once to vote — check back when voting closes to hear the winner';
+        $('poll-question-input').value = 'Which music video do you want to see?';
+        $('poll-subtitle-input').value = 'Tap once to vote — check back when voting closes to see the winner';
         $('poll-option-a-input').value = '';
         $('poll-option-b-input').value = '';
         $('poll-duration-select').value = '24';

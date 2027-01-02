@@ -4,7 +4,7 @@ Mobile-first Bandcamp-style free R&B music streaming, local playback, and lossle
 
 ## Web App Features
 - **Online + Local Music Playback:** Stream published lossless FLAC tracks from RnBStar and play local audio files directly from your device via the **`All / RnBStar / Local / Search`** filter bar (`+ Local` picker).
-- **1-Tap Music Video Vote:** Compact two-option poll card at the top of the Music feed — signed-in listeners tap once to vote and come back to hear the winner.
+- **1-Tap Music Video Vote:** Compact two-option poll card at the top of the Music feed — signed-in listeners tap once to vote and check back to see the winner.
 - **Curated Playlists:** **`Playlists`** page under **Browse** featuring the 11 YT Creator mood playlists (`For moving on`, `Asking Forgiveness`, `When You Feel Lonely`, `When You Feel Sad`, `When Someone Dies`, `When You Feel Heartbroken`, `When You Have Doubts`, `Late-Night R&B`, `Forever Love / Dedication`, `Toxic / Savage R&B`, `Love & Romance`).
 - **Shareable Lyric Card:** Tap 1–6 lyric lines in Now Playing (or tap **Share Card** on Release Detail) to generate a dark 1K Theme 9:16 card with the bottom-left **`RnBStar.`** logo box ready for WhatsApp Status or Instagram Stories.
 - **100% Free Lossless FLAC Downloads:** No cover art uploads, carts, pricing, or checkout flows — releases display lyrics previews directly and download in lossless **FLAC** only (logged to **Downloads**).

@@ -223,7 +223,7 @@ async function fetchPollsWithCounts(env, voterHandle = '', onlyActive = false) {
     return {
       id: row.id,
       question: row.question,
-      subtitle: row.subtitle || 'Tap once to vote — check back when voting closes to hear the winner',
+      subtitle: row.subtitle || 'Tap once to vote — check back when voting closes to see the winner',
       optionA: row.option_a,
       optionB: row.option_b,
       votesA: counts.A,
@@ -790,9 +790,9 @@ async function savePoll(request, env, existingId = null) {
 
   const question = String(body?.question || '').trim().slice(0, 120);
   const subtitle =
-    String(body?.subtitle || 'Tap once to vote — check back when voting closes to hear the winner')
+    String(body?.subtitle || 'Tap once to vote — check back when voting closes to see the winner')
       .trim()
-      .slice(0, 180) || 'Tap once to vote — check back when voting closes to hear the winner';
+      .slice(0, 180) || 'Tap once to vote — check back when voting closes to see the winner';
   const optionA = String(body?.optionA || '').trim().slice(0, 80);
   const optionB = String(body?.optionB || '').trim().slice(0, 80);
   const status = String(body?.status || 'open').trim().toLowerCase();

@@ -645,8 +645,8 @@ private fun MusicVideoVoteCard(
     val badgeColor = if (isClosed || userVote != null) RnBStarColors.Green else RnBStarColors.Accent
     val subtitle = when {
         userVote != null && !isClosed ->
-            if (timeLeft != null) "Vote counted • $timeLeft — check back to hear the winner"
-            else "Vote counted • Check back when voting closes to hear the winner"
+            if (timeLeft != null) "Vote counted • $timeLeft — check back to see the winner"
+            else "Vote counted • Check back when voting closes to see the winner"
         isClosed && poll.winnerOption == "A" -> "Winner: ${poll.optionA}"
         isClosed && poll.winnerOption == "B" -> "Winner: ${poll.optionB}"
         else -> poll.subtitle

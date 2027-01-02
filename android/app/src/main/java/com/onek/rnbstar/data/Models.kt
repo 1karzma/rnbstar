@@ -132,7 +132,7 @@ data class RnBPlaylist(
 data class RnBPoll(
     val id: String,
     val question: String,
-    val subtitle: String = "Tap once to vote — come back tomorrow to hear the winner",
+    val subtitle: String = "Tap once to vote — check back when voting closes to see the winner",
     val optionA: String,
     val optionB: String,
     val votesA: Int = 0,
@@ -294,7 +294,7 @@ object RnBStarJsonCodec {
             id = id,
             question = question,
             subtitle = optCleanString(obj, "subtitle")
-                .ifEmpty { "Tap once to vote — come back tomorrow to hear the winner" },
+                .ifEmpty { "Tap once to vote — check back when voting closes to see the winner" },
             optionA = optionA,
             optionB = optionB,
             votesA = max(0, obj.optInt("votesA", 0)),

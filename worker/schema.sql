@@ -107,7 +107,7 @@ INSERT OR IGNORE INTO playlist_releases (playlist_id, release_id, position)
 CREATE TABLE IF NOT EXISTS polls (
   id TEXT PRIMARY KEY,
   question TEXT NOT NULL,
-  subtitle TEXT NOT NULL DEFAULT 'Tap once to vote — come back tomorrow to hear the winner',
+  subtitle TEXT NOT NULL DEFAULT 'Tap once to vote — check back when voting closes to see the winner',
   option_a TEXT NOT NULL,
   option_b TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'archived')),
@@ -132,5 +132,5 @@ CREATE INDEX IF NOT EXISTS idx_polls_status ON polls(status, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_poll_votes_poll ON poll_votes(poll_id, option_choice);
 
 INSERT OR IGNORE INTO polls (id, question, subtitle, option_a, option_b, status)
-  SELECT 'mv-vote-1', 'Next Music Video Vote', 'Tap once to vote — come back tomorrow to hear the winner', 'Bedroom Safari', 'Dopamine', 'open'
+  SELECT 'mv-vote-1', 'Which music video do you want to see?', 'Tap once to vote — check back when voting closes to see the winner', 'Bedroom Safari', 'Dopamine', 'open'
   WHERE NOT EXISTS (SELECT 1 FROM polls);
