@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import com.onek.rnbstar.data.FlatTrackItem
 import com.onek.rnbstar.data.LocalAudioRepository
 import com.onek.rnbstar.data.MusicSourceFilter
+import com.onek.rnbstar.data.RnBPoll
 import com.onek.rnbstar.data.RnBStarDomain
 import com.onek.rnbstar.media.RnBPlaybackState
 import com.onek.rnbstar.ui.components.FilterPillChip
@@ -82,6 +83,8 @@ fun MusicHomeScreen(
     onShufflePlay: (List<FlatTrackItem>) -> Unit,
     onOpenRelease: (String) -> Unit,
     onOpenDownload: (String, Int) -> Unit,
+    onPollVote: (String) -> Unit,
+    onPlayPollWinner: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -227,8 +230,25 @@ fun MusicHomeScreen(
             }
         }
 
+        val showPollCard = state.activePoll != null &&
+            state.musicFilter != MusicSourceFilter.LOCAL &&
+            state.globalSearch.isBlank()
+
         when {
             state.isLoading && allTracks.isEmpty() -> {
+                if (showPollCard) {
+                    MusicVideoVoteCard(
+                        poll = state.activePoll!!,
+                        isVoting = state.pollVoting,
+                        hasWinnerRelease = state.activePoll.winnerReleaseId.isNotBlank() &&
+                            state.getRelease(state.activePoll.winnerReleaseId) != null,
+                        onVote = onPollVote,
+                        onPlayWinner = { onPlayPollWinner(state.activePoll.winnerReleaseId) },
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 10.dp)
+                    )
+                }
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -260,6 +280,19 @@ fun MusicHomeScreen(
             }
 
             filteredTracks.isEmpty() -> {
+                if (showPollCard) {
+                    MusicVideoVoteCard(
+                        poll = state.activePoll!!,
+                        isVoting = state.pollVoting,
+                        hasWinnerRelease = state.activePoll.winnerReleaseId.isNotBlank() &&
+                            state.getRelease(state.activePoll.winnerReleaseId) != null,
+                        onVote = onPollVote,
+                        onPlayWinner = { onPlayPollWinner(state.activePoll.winnerReleaseId) },
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 10.dp)
+                    )
+                }
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -361,6 +394,19 @@ fun MusicHomeScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
+                    if (showPollCard) {
+                        item(key = "mv_vote_poll") {
+                            MusicVideoVoteCard(
+                                poll = state.activePoll!!,
+                                isVoting = state.pollVoting,
+                                hasWinnerRelease = state.activePoll.winnerReleaseId.isNotBlank() &&
+                                    state.getRelease(state.activePoll.winnerReleaseId) != null,
+                                onVote = onPollVote,
+                                onPlayWinner = { onPlayPollWinner(state.activePoll.winnerReleaseId) },
+                                modifier = Modifier.padding(bottom = 2.dp)
+                            )
+                        }
+                    }
                     items(filteredTracks, key = { it.key }) { track ->
                         val isCurrent = playback.currentTrack?.key == track.key
                         AudioTrackRow(
@@ -570,5 +616,235 @@ private fun TrackActionSheetRow(
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium
         )
+    }
+}
+
+@Composable
+private fun MusicVideoVoteCard(
+    poll: RnBPoll,
+    isVoting: Boolean,
+    hasWinnerRelease: Boolean,
+    onVote: (String) -> Unit,
+    onPlayWinner: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val userVote = poll.userVote?.uppercase()?.takeIf { it == "A" || it == "B" }
+    val isClosed = poll.status == "closed"
+    val showResults = userVote != null || isClosed
+    val total = poll.totalVotes.coerceAtLeast(0)
+    val pctA = if (total > 0) ((poll.votesA * 100f) / total).toInt() else 0
+    val pctB = if (total > 0) 100 - pctA else 0
+
+    val badgeLabel = when {
+        isClosed && poll.winnerOption.isNotBlank() -> "WINNER"
+        isClosed -> "CLOSED"
+        userVote != null -> "VOTED"
+        else -> "OPEN"
+    }
+    val badgeColor = if (isClosed || userVote != null) RnBStarColors.Green else RnBStarColors.Accent
+    val subtitle = when {
+        userVote != null && !isClosed -> "Vote counted • Come back tomorrow to hear the winner"
+        isClosed && poll.winnerOption == "A" -> "Winner: ${poll.optionA}"
+        isClosed && poll.winnerOption == "B" -> "Winner: ${poll.optionB}"
+        else -> poll.subtitle
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(RnBStarColors.Surface)
+            .border(1.dp, RnBStarColors.Border, RoundedCornerShape(12.dp))
+            .padding(horizontal = 13.dp, vertical = 11.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "MUSIC VIDEO VOTE",
+                color = RnBStarColors.Accent,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.1.sp
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(badgeColor.copy(alpha = 0.14f))
+                    .border(1.dp, badgeColor.copy(alpha = 0.4f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = badgeLabel,
+                    color = badgeColor,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            if (total > 0) {
+                Text(
+                    text = "$total vote${if (total == 1) "" else "s"}",
+                    color = RnBStarColors.TextSecondary,
+                    fontSize = 11.sp,
+                    style = TextStyle(fontSize = 11.sp).tabular()
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(5.dp))
+        Text(
+            text = poll.question,
+            color = RnBStarColors.TextPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = subtitle,
+            color = RnBStarColors.TextSecondary,
+            fontSize = 11.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.height(9.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            VoteOptionButton(
+                label = poll.optionA,
+                selected = userVote == "A",
+                winner = isClosed && poll.winnerOption == "A",
+                showResults = showResults,
+                pct = pctA,
+                count = poll.votesA,
+                enabled = !isClosed && userVote == null && !isVoting,
+                onClick = { onVote("A") },
+                modifier = Modifier.weight(1f)
+            )
+            VoteOptionButton(
+                label = poll.optionB,
+                selected = userVote == "B",
+                winner = isClosed && poll.winnerOption == "B",
+                showResults = showResults,
+                pct = pctB,
+                count = poll.votesB,
+                enabled = !isClosed && userVote == null && !isVoting,
+                onClick = { onVote("B") },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        if (isClosed && hasWinnerRelease) {
+            Spacer(modifier = Modifier.height(9.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(RnBStarColors.Accent)
+                    .clickable(onClick = onPlayWinner)
+                    .padding(vertical = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = RnBStarColors.AccentInk,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = "Listen to Winner",
+                    color = RnBStarColors.AccentInk,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoteOptionButton(
+    label: String,
+    selected: Boolean,
+    winner: Boolean,
+    showResults: Boolean,
+    pct: Int,
+    count: Int,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val borderColor = when {
+        winner -> RnBStarColors.Green
+        selected -> RnBStarColors.Accent
+        else -> RnBStarColors.Border
+    }
+    val fillColor = when {
+        winner -> RnBStarColors.Green.copy(alpha = 0.18f)
+        else -> RnBStarColors.Accent.copy(alpha = 0.16f)
+    }
+    val pctColor = when {
+        winner -> RnBStarColors.Green
+        selected -> RnBStarColors.Accent
+        else -> RnBStarColors.TextSecondary
+    }
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(RnBStarColors.Bg)
+            .border(1.dp, borderColor, RoundedCornerShape(9.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        if (showResults && pct > 0) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth((pct / 100f).coerceIn(0f, 1f))
+                        .heightIn(min = 44.dp)
+                        .background(fillColor)
+                )
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = if (selected) "✓ $label" else label,
+                color = RnBStarColors.TextPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (showResults) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "$pct% ($count)",
+                    color = pctColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = TextStyle(fontSize = 10.sp).tabular()
+                )
+            }
+        }
     }
 }

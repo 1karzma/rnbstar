@@ -2401,3 +2401,475 @@ body.no-player .toast-container {
     transform: translateY(0);
   }
 }
+
+/* ==========================================================================
+   Playlists Browse & Detail View
+   ========================================================================== */
+
+.playlist-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  text-align: left;
+  transition: border-color var(--transition), background-color var(--transition);
+}
+
+.playlist-card:hover {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.playlist-icon-box {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-control);
+  background: var(--tab-active-fill);
+  border: 1px solid rgba(110, 164, 216, 0.35);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.playlist-icon-box svg {
+  width: 20px;
+  height: 20px;
+}
+
+.playlist-card-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.playlist-card-title {
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.playlist-card-desc {
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.playlist-count-pill {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  font-weight: 500;
+}
+
+.playlist-detail-header {
+  margin-bottom: 14px;
+}
+
+.playlist-detail-title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.playlist-detail-desc {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.playlist-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* ==========================================================================
+   1-Tap Music Video Vote Poll Card
+   ========================================================================== */
+
+.vote-poll-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 13px;
+  margin-bottom: 10px;
+}
+
+.vote-poll-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.vote-poll-kicker {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.vote-status-pill {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+}
+
+.vote-status-pill.open {
+  background: rgba(110, 164, 216, 0.14);
+  border-color: rgba(110, 164, 216, 0.4);
+  color: var(--accent);
+}
+
+.vote-status-pill.voted,
+.vote-status-pill.winner {
+  background: rgba(62, 207, 142, 0.14);
+  border-color: rgba(62, 207, 142, 0.38);
+  color: var(--green);
+}
+
+.vote-poll-total {
+  margin-left: auto;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.vote-poll-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.vote-poll-sub {
+  margin: 2px 0 10px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.vote-options-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.vote-option-btn {
+  position: relative;
+  overflow: hidden;
+  min-height: 44px;
+  padding: 9px 11px;
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  transition: border-color var(--transition), background-color var(--transition);
+}
+
+.vote-option-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.vote-option-btn:disabled {
+  cursor: default;
+}
+
+.vote-option-btn.selected {
+  border-color: var(--accent);
+}
+
+.vote-option-btn.winner {
+  border-color: var(--green);
+}
+
+.vote-option-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(110, 164, 216, 0.16);
+  pointer-events: none;
+  transition: width 260ms ease;
+}
+
+.vote-option-btn.winner .vote-option-fill {
+  background: rgba(62, 207, 142, 0.18);
+}
+
+.vote-option-label {
+  position: relative;
+  z-index: 1;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vote-option-pct {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.vote-option-btn.selected .vote-option-pct {
+  color: var(--accent);
+}
+
+.vote-option-btn.winner .vote-option-pct {
+  color: var(--green);
+}
+
+.vote-winner-cta {
+  margin-top: 9px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.vote-winner-cta:hover {
+  background: var(--accent-hover);
+}
+
+.vote-winner-cta svg {
+  width: 14px;
+  height: 14px;
+}
+
+@media (max-width: 340px) {
+  .vote-options-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   Shareable Lyric Card & Interactive Lyrics Lines
+   ========================================================================== */
+
+.btn-primary-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  transition: background-color var(--transition);
+}
+
+.btn-primary-sm:hover {
+  background: var(--accent-hover);
+}
+
+.np-lyrics-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 14px 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.np-lyrics-wrap .np-lyrics-panel {
+  margin: 0;
+}
+
+.np-lyric-hint {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+
+.np-lyrics-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.np-lyric-line {
+  width: 100%;
+  text-align: left;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border-left: 2px solid transparent;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.np-lyric-line:hover {
+  background: rgba(110, 164, 216, 0.08);
+}
+
+.np-lyric-line.selected {
+  background: rgba(110, 164, 216, 0.16);
+  border-left-color: var(--accent);
+}
+
+.np-selection-bar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  padding: 8px 10px 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  border: 1px solid var(--accent);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.np-selection-count {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.np-selection-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lyric-share-modal-card {
+  max-width: 440px;
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+
+.lyric-preview-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+  padding: 10px;
+  border-radius: var(--radius);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.lyric-card-canvas {
+  width: 100%;
+  max-width: 210px;
+  aspect-ratio: 9 / 16;
+  border-radius: 12px;
+  display: block;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.lyric-picker-label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.lyric-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+
+.lyric-picker-line {
+  width: 100%;
+  text-align: left;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.3;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.lyric-picker-line.selected {
+  background: var(--tab-active-fill);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.lyric-share-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lyric-share-actions .btn-primary {
+  flex: 1;
+}
+
+.detail-share-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  transition: border-color var(--transition), background-color var(--transition);
+}
+
+.detail-share-btn:hover {
+  border-color: var(--accent);
+  background: var(--tab-active-fill);
+}
+
+.detail-share-btn svg {
+  width: 16px;
+  height: 16px;
+}

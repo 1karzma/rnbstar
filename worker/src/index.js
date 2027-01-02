@@ -3,18 +3,27 @@
  *
  * Public endpoints:
  *   GET  /api/health
- *   GET  /api/catalog               -> Published releases + artists with ready media URLs
+ *   GET  /api/catalog               -> Published releases + artists + playlists + active poll
+ *   GET  /api/poll                  -> Active music video vote poll (?voter=@handle)
+ *   POST /api/poll/vote             -> Cast a single 1-tap vote on an open poll
  *   POST /api/contact               -> Submit a public contact message
  *   GET  /media/*                   -> Streams audio/images from R2 (Range 206 + ?download=1)
  *
  * Admin endpoints (Header: X-Admin-Key matching env.ADMIN_SECRET):
- *   GET    /api/admin/catalog       -> All artists, draft + published releases, KPI stats
+ *   GET    /api/admin/catalog       -> All artists, draft + published releases, playlists, polls, KPI stats
  *   POST   /api/admin/artists       -> Create or update an artist
  *   DELETE /api/admin/artists/:id   -> Delete an artist (and cascades releases)
  *   POST   /api/admin/releases      -> Create a Single or Album with tracks
- *   PUT    /api/admin/releases/:id  -> Update release metadata, status, and tracks
+ *   PUT    /api/admin/releases/:id  -> Update release metadata, status, tracks, and optional playlistIds
  *   DELETE /api/admin/releases/:id  -> Delete release + clean up R2 objects
  *   POST   /api/admin/upload        -> Upload lossless FLAC audio to R2
+ *   POST   /api/admin/playlists     -> Create a playlist
+ *   PUT    /api/admin/playlists/:id -> Update a playlist and its ordered releaseIds
+ *   DELETE /api/admin/playlists/:id -> Delete a playlist
+ *   GET    /api/admin/polls         -> List all polls with live vote counts
+ *   POST   /api/admin/polls         -> Create a poll (auto-archives other open polls when status=open)
+ *   PUT    /api/admin/polls/:id     -> Update a poll / close / announce winner
+ *   DELETE /api/admin/polls/:id     -> Delete a poll and its votes
  *   GET    /api/admin/messages      -> List contact messages + status summary
  *   PATCH  /api/admin/messages/:id  -> Update contact message status (new/read/resolved)
  *   DELETE /api/admin/messages/:id  -> Delete a contact message
@@ -22,6 +31,8 @@
 
 const ALLOWED_EXTENSIONS = new Set(['flac']);
 const ALLOWED_MESSAGE_STATUSES = new Set(['new', 'read', 'resolved']);
+const ALLOWED_POLL_STATUSES = new Set(['open', 'closed', 'archived']);
+const ALLOWED_POLL_OPTIONS = new Set(['A', 'B']);
 
 const CONTENT_TYPES = {
   flac: 'audio/flac',
@@ -87,7 +98,111 @@ function inferInitials(name) {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
-async function fetchCatalogData(env, origin, includeDrafts = false) {
+function normalizeHandle(raw) {
+  const stripped = String(raw || '').replace(/\s+/g, '');
+  if (!stripped || stripped === '@') return '';
+  const withAt = stripped.startsWith('@') ? stripped : `@${stripped}`;
+  return withAt.slice(0, 21);
+}
+
+async function fetchPlaylists(env, allowedReleaseIds = null) {
+  const playlistsRes = await env.DB.prepare(
+    'SELECT id, name, description, sort_order, created_at, updated_at FROM playlists ORDER BY sort_order ASC, name COLLATE NOCASE ASC'
+  ).all();
+  const relRowsRes = await env.DB.prepare(
+    'SELECT playlist_id, release_id, position FROM playlist_releases ORDER BY playlist_id ASC, position ASC, added_at ASC'
+  ).all();
+
+  const relsByPlaylist = new Map();
+  const releaseToPlaylists = new Map();
+  for (const row of relRowsRes.results || []) {
+    if (allowedReleaseIds && !allowedReleaseIds.has(row.release_id)) continue;
+    const list = relsByPlaylist.get(row.playlist_id) || [];
+    list.push(row.release_id);
+    relsByPlaylist.set(row.playlist_id, list);
+
+    const pList = releaseToPlaylists.get(row.release_id) || [];
+    pList.push(row.playlist_id);
+    releaseToPlaylists.set(row.release_id, pList);
+  }
+
+  const playlists = (playlistsRes.results || []).map((p) => ({
+    id: p.id,
+    name: p.name,
+    description: p.description || '',
+    sortOrder: Number(p.sort_order ?? 0),
+    releaseIds: relsByPlaylist.get(p.id) || [],
+    createdAt: p.created_at,
+    updatedAt: p.updated_at,
+  }));
+
+  return { playlists, releaseToPlaylists };
+}
+
+async function fetchPollsWithCounts(env, voterHandle = '', onlyActive = false) {
+  const pollsQuery = onlyActive
+    ? `SELECT * FROM polls
+       WHERE status IN ('open', 'closed')
+       ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'closed' THEN 1 ELSE 2 END, updated_at DESC, created_at DESC
+       LIMIT 1`
+    : `SELECT * FROM polls
+       ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'closed' THEN 1 ELSE 2 END, updated_at DESC, created_at DESC
+       LIMIT 50`;
+
+  const pollsRes = await env.DB.prepare(pollsQuery).all();
+  const rows = pollsRes.results || [];
+  if (!rows.length) return [];
+
+  const countsRes = await env.DB.prepare(
+    'SELECT poll_id, option_choice, COUNT(*) AS cnt FROM poll_votes GROUP BY poll_id, option_choice'
+  ).all();
+  const countMap = new Map();
+  for (const row of countsRes.results || []) {
+    const entry = countMap.get(row.poll_id) || { A: 0, B: 0 };
+    if (row.option_choice === 'A') entry.A = Number(row.cnt || 0);
+    if (row.option_choice === 'B') entry.B = Number(row.cnt || 0);
+    countMap.set(row.poll_id, entry);
+  }
+
+  const normalizedVoter = normalizeHandle(voterHandle).toLowerCase();
+  const userVotesMap = new Map();
+  if (normalizedVoter) {
+    const uvRes = await env.DB.prepare(
+      'SELECT poll_id, option_choice FROM poll_votes WHERE voter_handle = ?'
+    )
+      .bind(normalizedVoter)
+      .all();
+    for (const row of uvRes.results || []) {
+      if (row.option_choice === 'A' || row.option_choice === 'B') {
+        userVotesMap.set(row.poll_id, row.option_choice);
+      }
+    }
+  }
+
+  return rows.map((row) => {
+    const counts = countMap.get(row.id) || { A: 0, B: 0 };
+    const totalVotes = counts.A + counts.B;
+    return {
+      id: row.id,
+      question: row.question,
+      subtitle: row.subtitle || 'Tap once to vote — come back tomorrow to hear the winner',
+      optionA: row.option_a,
+      optionB: row.option_b,
+      votesA: counts.A,
+      votesB: counts.B,
+      totalVotes,
+      status: row.status || 'open',
+      winnerOption: row.winner_option || '',
+      winnerReleaseId: row.winner_release_id || '',
+      endsAt: row.ends_at || '',
+      userVote: userVotesMap.get(row.id) || null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  });
+}
+
+async function fetchCatalogData(env, origin, includeDrafts = false, voterHandle = '') {
   const artistsRes = await env.DB.prepare(
     'SELECT id, name, genre, location, initials, avatar_key, avatar_url, created_at FROM artists ORDER BY name COLLATE NOCASE ASC'
   ).all();
@@ -133,6 +248,15 @@ async function fetchCatalogData(env, origin, includeDrafts = false) {
     createdAt: a.created_at,
   }));
 
+  const allowedReleaseIds = includeDrafts
+    ? null
+    : new Set((releasesRes.results || []).map((r) => r.id));
+
+  const [{ playlists, releaseToPlaylists }, polls] = await Promise.all([
+    fetchPlaylists(env, allowedReleaseIds),
+    fetchPollsWithCounts(env, voterHandle, !includeDrafts),
+  ]);
+
   const releases = (releasesRes.results || []).map((r) => {
     const tracks = tracksByRelease.get(r.id) || [];
     const first = tracks[0] || null;
@@ -148,6 +272,7 @@ async function fetchCatalogData(env, origin, includeDrafts = false) {
       status: r.status || 'draft',
       createdAt: r.created_at,
       updatedAt: r.updated_at,
+      playlistIds: releaseToPlaylists.get(r.id) || [],
       downloads: {
         flac: first?.downloads?.flac || '',
       },
@@ -160,9 +285,14 @@ async function fetchCatalogData(env, origin, includeDrafts = false) {
     drafts: releases.filter((r) => r.status === 'draft').length,
     totalTracks: releases.reduce((sum, r) => sum + r.tracks.length, 0),
     artists: artists.length,
+    playlists: playlists.length,
   };
 
-  return { artists, releases, stats };
+  const poll = polls.find((p) => p.status === 'open') || polls.find((p) => p.status === 'closed') || null;
+  if (includeDrafts) {
+    return { artists, releases, playlists, polls, poll, stats };
+  }
+  return { artists, releases, playlists, poll, stats };
 }
 
 async function handleMediaRequest(request, env, rawKey) {
@@ -372,6 +502,12 @@ async function deleteArtist(env, artistId) {
     .first();
   if (artistRow?.avatar_key) keysToDelete.push(artistRow.avatar_key);
 
+  await env.DB.prepare('DELETE FROM playlist_releases WHERE release_id IN (SELECT id FROM releases WHERE artist_id = ?)')
+    .bind(artistId)
+    .run();
+  await env.DB.prepare("UPDATE polls SET winner_release_id = '' WHERE winner_release_id IN (SELECT id FROM releases WHERE artist_id = ?)")
+    .bind(artistId)
+    .run();
   await env.DB.prepare('DELETE FROM tracks WHERE release_id IN (SELECT id FROM releases WHERE artist_id = ?)')
     .bind(artistId)
     .run();
@@ -457,6 +593,20 @@ async function upsertRelease(request, env, origin, existingId = null) {
     await env.DB.batch(statements);
   }
 
+  if (Array.isArray(body.playlistIds)) {
+    const uniquePlaylistIds = [...new Set(body.playlistIds.map((id) => String(id || '').trim()).filter(Boolean))];
+    await env.DB.prepare('DELETE FROM playlist_releases WHERE release_id = ?').bind(releaseId).run();
+    if (uniquePlaylistIds.length) {
+      const playlistStmts = uniquePlaylistIds.map((playlistId) =>
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO playlist_releases (playlist_id, release_id, position)
+           SELECT ?, ?, COALESCE(MAX(position), 0) + 1 FROM playlist_releases WHERE playlist_id = ?`
+        ).bind(playlistId, releaseId, playlistId)
+      );
+      await env.DB.batch(playlistStmts);
+    }
+  }
+
   const catalog = await fetchCatalogData(env, origin, true);
   const savedRelease = catalog.releases.find((r) => r.id === releaseId) || null;
   return jsonResponse({ release: savedRelease, stats: catalog.stats }, existingId ? 200 : 201, env);
@@ -480,6 +630,8 @@ async function deleteRelease(env, releaseId) {
     });
   }
 
+  await env.DB.prepare('DELETE FROM playlist_releases WHERE release_id = ?').bind(releaseId).run();
+  await env.DB.prepare("UPDATE polls SET winner_release_id = '' WHERE winner_release_id = ?").bind(releaseId).run();
   await env.DB.prepare('DELETE FROM tracks WHERE release_id = ?').bind(releaseId).run();
   await env.DB.prepare('DELETE FROM releases WHERE id = ?').bind(releaseId).run();
 
@@ -489,6 +641,167 @@ async function deleteRelease(env, releaseId) {
   }
 
   return jsonResponse({ deleted: true, id: releaseId }, 200, env);
+}
+
+async function savePlaylist(request, env, existingId = null) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return errorResponse('Invalid JSON body', 400, env);
+  }
+
+  const name = String(body?.name || '').trim().slice(0, 80);
+  if (!name) return errorResponse('Playlist name is required', 400, env);
+
+  const description = String(body?.description || '').trim().slice(0, 240);
+  const sortOrder = Number.isFinite(Number(body?.sortOrder)) ? Math.round(Number(body.sortOrder)) : 99;
+  const playlistId = existingId || String(body?.id || '').trim() || slugify(name) || generateId('pl', name);
+  const now = new Date().toISOString();
+
+  await env.DB.prepare(
+    `INSERT INTO playlists (id, name, description, sort_order, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       name = excluded.name,
+       description = excluded.description,
+       sort_order = excluded.sort_order,
+       updated_at = excluded.updated_at`
+  )
+    .bind(playlistId, name, description, sortOrder, now, now)
+    .run();
+
+  if (Array.isArray(body?.releaseIds)) {
+    const uniqueReleaseIds = [...new Set(body.releaseIds.map((id) => String(id || '').trim()).filter(Boolean))];
+    await env.DB.prepare('DELETE FROM playlist_releases WHERE playlist_id = ?').bind(playlistId).run();
+    if (uniqueReleaseIds.length) {
+      const stmts = uniqueReleaseIds.map((relId, idx) =>
+        env.DB.prepare(
+          'INSERT OR IGNORE INTO playlist_releases (playlist_id, release_id, position) VALUES (?, ?, ?)'
+        ).bind(playlistId, relId, idx + 1)
+      );
+      await env.DB.batch(stmts);
+    }
+  }
+
+  const { playlists } = await fetchPlaylists(env, null);
+  const saved = playlists.find((p) => p.id === playlistId) || null;
+  return jsonResponse({ playlist: saved, playlists }, existingId ? 200 : 201, env);
+}
+
+async function deletePlaylist(env, playlistId) {
+  await env.DB.prepare('DELETE FROM playlist_releases WHERE playlist_id = ?').bind(playlistId).run();
+  await env.DB.prepare('DELETE FROM playlists WHERE id = ?').bind(playlistId).run();
+  return jsonResponse({ deleted: true, id: playlistId }, 200, env);
+}
+
+async function submitPollVote(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return errorResponse('Invalid JSON body', 400, env);
+  }
+
+  const pollId = String(body?.pollId || '').trim();
+  const option = String(body?.option || '').trim().toUpperCase();
+  const normalizedHandle = normalizeHandle(body?.voterHandle || body?.handle || '');
+  const voterKey = normalizedHandle.toLowerCase();
+  const source = String(body?.source || 'web').trim().toLowerCase() === 'android' ? 'android' : 'web';
+
+  if (!pollId) return errorResponse('pollId is required', 400, env);
+  if (!ALLOWED_POLL_OPTIONS.has(option)) return errorResponse('Option must be A or B', 400, env);
+  if (!voterKey) return errorResponse('Please sign in to vote.', 401, env);
+
+  const pollRow = await env.DB.prepare('SELECT id, status FROM polls WHERE id = ?').bind(pollId).first();
+  if (!pollRow) return errorResponse('Poll not found', 404, env);
+  if (pollRow.status !== 'open') return errorResponse('Voting is closed for this poll.', 409, env);
+
+  const existingVote = await env.DB.prepare(
+    'SELECT option_choice FROM poll_votes WHERE poll_id = ? AND voter_handle = ?'
+  )
+    .bind(pollId, voterKey)
+    .first();
+
+  if (existingVote) {
+    const polls = await fetchPollsWithCounts(env, voterKey, false);
+    const updatedPoll = polls.find((p) => p.id === pollId) || null;
+    return jsonResponse({ ok: true, alreadyVoted: true, poll: updatedPoll }, 200, env);
+  }
+
+  await env.DB.prepare(
+    'INSERT INTO poll_votes (poll_id, voter_handle, option_choice, source) VALUES (?, ?, ?, ?)'
+  )
+    .bind(pollId, voterKey, option, source)
+    .run();
+
+  const polls = await fetchPollsWithCounts(env, voterKey, false);
+  const updatedPoll = polls.find((p) => p.id === pollId) || null;
+  return jsonResponse({ ok: true, alreadyVoted: false, poll: updatedPoll }, 201, env);
+}
+
+async function savePoll(request, env, existingId = null) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return errorResponse('Invalid JSON body', 400, env);
+  }
+
+  const question = String(body?.question || '').trim().slice(0, 120);
+  const subtitle =
+    String(body?.subtitle || 'Tap once to vote — come back tomorrow to hear the winner')
+      .trim()
+      .slice(0, 180) || 'Tap once to vote — come back tomorrow to hear the winner';
+  const optionA = String(body?.optionA || '').trim().slice(0, 80);
+  const optionB = String(body?.optionB || '').trim().slice(0, 80);
+  const status = String(body?.status || 'open').trim().toLowerCase();
+  const winnerOption = String(body?.winnerOption || '').trim().toUpperCase();
+  const winnerReleaseId = String(body?.winnerReleaseId || '').trim();
+  const endsAt = String(body?.endsAt || '').trim();
+
+  if (!question) return errorResponse('Poll question is required', 400, env);
+  if (!optionA || !optionB) return errorResponse('Both Option A and Option B are required', 400, env);
+  if (!ALLOWED_POLL_STATUSES.has(status)) return errorResponse('Status must be open, closed, or archived', 400, env);
+  if (winnerOption && !ALLOWED_POLL_OPTIONS.has(winnerOption)) {
+    return errorResponse('Winner option must be A, B, or empty', 400, env);
+  }
+
+  const pollId = existingId || String(body?.id || '').trim() || generateId('poll', question);
+  const now = new Date().toISOString();
+
+  if (status === 'open') {
+    await env.DB.prepare("UPDATE polls SET status = 'archived', updated_at = ? WHERE status = 'open' AND id != ?")
+      .bind(now, pollId)
+      .run();
+  }
+
+  await env.DB.prepare(
+    `INSERT INTO polls (id, question, subtitle, option_a, option_b, status, winner_option, winner_release_id, ends_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       question = excluded.question,
+       subtitle = excluded.subtitle,
+       option_a = excluded.option_a,
+       option_b = excluded.option_b,
+       status = excluded.status,
+       winner_option = excluded.winner_option,
+       winner_release_id = excluded.winner_release_id,
+       ends_at = excluded.ends_at,
+       updated_at = excluded.updated_at`
+  )
+    .bind(pollId, question, subtitle, optionA, optionB, status, winnerOption, winnerReleaseId, endsAt, now, now)
+    .run();
+
+  const polls = await fetchPollsWithCounts(env, '', false);
+  const saved = polls.find((p) => p.id === pollId) || null;
+  return jsonResponse({ poll: saved, polls }, existingId ? 200 : 201, env);
+}
+
+async function deletePoll(env, pollId) {
+  await env.DB.prepare('DELETE FROM poll_votes WHERE poll_id = ?').bind(pollId).run();
+  await env.DB.prepare('DELETE FROM polls WHERE id = ?').bind(pollId).run();
+  return jsonResponse({ deleted: true, id: pollId }, 200, env);
 }
 
 async function submitContactMessage(request, env) {
@@ -609,8 +922,28 @@ export default {
       }
 
       if (request.method === 'GET' && pathname === '/api/catalog') {
-        const data = await fetchCatalogData(env, origin, false);
-        return jsonResponse({ artists: data.artists, releases: data.releases }, 200, env);
+        const voter = url.searchParams.get('voter') || '';
+        const data = await fetchCatalogData(env, origin, false, voter);
+        return jsonResponse(
+          {
+            artists: data.artists,
+            releases: data.releases,
+            playlists: data.playlists,
+            poll: data.poll,
+          },
+          200,
+          env
+        );
+      }
+
+      if (request.method === 'GET' && pathname === '/api/poll') {
+        const voter = url.searchParams.get('voter') || '';
+        const polls = await fetchPollsWithCounts(env, voter, true);
+        return jsonResponse({ poll: polls[0] || null }, 200, env);
+      }
+
+      if (request.method === 'POST' && pathname === '/api/poll/vote') {
+        return await submitPollVote(request, env);
       }
 
       if (request.method === 'POST' && pathname === '/api/contact') {
@@ -657,6 +990,39 @@ export default {
         if (request.method === 'DELETE' && pathname.startsWith('/api/admin/releases/')) {
           const id = decodeURIComponent(pathname.slice('/api/admin/releases/'.length));
           return await deleteRelease(env, id);
+        }
+
+        if (request.method === 'POST' && pathname === '/api/admin/playlists') {
+          return await savePlaylist(request, env, null);
+        }
+
+        if (request.method === 'PUT' && pathname.startsWith('/api/admin/playlists/')) {
+          const id = decodeURIComponent(pathname.slice('/api/admin/playlists/'.length));
+          return await savePlaylist(request, env, id);
+        }
+
+        if (request.method === 'DELETE' && pathname.startsWith('/api/admin/playlists/')) {
+          const id = decodeURIComponent(pathname.slice('/api/admin/playlists/'.length));
+          return await deletePlaylist(env, id);
+        }
+
+        if (request.method === 'GET' && pathname === '/api/admin/polls') {
+          const polls = await fetchPollsWithCounts(env, '', false);
+          return jsonResponse({ polls }, 200, env);
+        }
+
+        if (request.method === 'POST' && pathname === '/api/admin/polls') {
+          return await savePoll(request, env, null);
+        }
+
+        if (request.method === 'PUT' && pathname.startsWith('/api/admin/polls/')) {
+          const id = decodeURIComponent(pathname.slice('/api/admin/polls/'.length));
+          return await savePoll(request, env, id);
+        }
+
+        if (request.method === 'DELETE' && pathname.startsWith('/api/admin/polls/')) {
+          const id = decodeURIComponent(pathname.slice('/api/admin/polls/'.length));
+          return await deletePoll(env, id);
         }
 
         if (request.method === 'GET' && pathname === '/api/admin/messages') {

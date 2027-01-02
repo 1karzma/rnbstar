@@ -9,8 +9,11 @@ import com.onek.rnbstar.data.AudioFormat
 import com.onek.rnbstar.data.DownloadHistoryEntry
 import com.onek.rnbstar.data.FlatTrackItem
 import com.onek.rnbstar.data.LocalAudioRepository
+import com.onek.rnbstar.data.LyricShareRequest
 import com.onek.rnbstar.data.MusicSourceFilter
 import com.onek.rnbstar.data.RnBArtist
+import com.onek.rnbstar.data.RnBPlaylist
+import com.onek.rnbstar.data.RnBPoll
 import com.onek.rnbstar.data.RnBRelease
 import com.onek.rnbstar.data.RnBStarApiClient
 import com.onek.rnbstar.data.RnBStarDomain
@@ -19,6 +22,7 @@ import com.onek.rnbstar.data.RnBStarStorage
 import com.onek.rnbstar.data.RnBView
 import com.onek.rnbstar.data.TrackSource
 import com.onek.rnbstar.media.RnBStarPlayerController
+import com.onek.rnbstar.notifications.DailySongNotificationScheduler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,8 +38,15 @@ data class RnBStarUiState(
     val activeView: RnBView = RnBView.DISCOVER,
     val previousView: RnBView = RnBView.DISCOVER,
     val selectedReleaseId: String? = null,
+    val selectedPlaylistId: String? = null,
     val artists: List<RnBArtist> = emptyList(),
     val releases: List<RnBRelease> = emptyList(),
+    val playlists: List<RnBPlaylist> = emptyList(),
+    val activePoll: RnBPoll? = null,
+    val pollVoting: Boolean = false,
+    val pendingPollVoteOption: String? = null,
+    val lyricShareRequest: LyricShareRequest? = null,
+    val dailyNotificationsEnabled: Boolean = true,
     val localTracks: List<FlatTrackItem> = emptyList(),
     val hasAudioPermission: Boolean = false,
     val isLoading: Boolean = false,
@@ -79,12 +90,17 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
         val cached = storage.loadCachedCatalog()
         val downloads = storage.loadDownloadHistory()
         val savedHandle = storage.loadUserHandle()
+        val dailyNotif = storage.loadDailyNotificationsEnabled()
         val hasPerm = LocalAudioRepository.hasAudioPermission(appContext)
+        val mergedCachedPoll = mergeLocalVote(cached?.poll, savedHandle)
 
         _state.update {
             it.copy(
                 artists = cached?.artists.orEmpty(),
                 releases = cached?.releases.orEmpty(),
+                playlists = cached?.playlists.orEmpty(),
+                activePoll = mergedCachedPoll,
+                dailyNotificationsEnabled = dailyNotif,
                 downloadHistory = downloads,
                 userHandle = savedHandle,
                 hasAudioPermission = hasPerm,
@@ -94,6 +110,15 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
 
         refreshLocalMusic()
         refreshCatalog(silent = cached != null)
+    }
+
+    private fun mergeLocalVote(poll: RnBPoll?, handle: String?): RnBPoll? {
+        if (poll == null) return null
+        if (!poll.userVote.isNullOrBlank()) return poll
+        val h = handle?.trim().orEmpty()
+        if (h.isEmpty()) return poll
+        val local = storage.loadLocalPollVote(poll.id, h) ?: return poll
+        return poll.copy(userVote = local)
     }
 
     fun onAudioPermissionResult(granted: Boolean) {
@@ -124,13 +149,16 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
                     catalogError = null
                 )
             }
-            RnBStarApiClient.fetchCatalog()
+            RnBStarApiClient.fetchCatalog(_state.value.userHandle)
                 .onSuccess { (catalog, rawJson) ->
                     storage.saveCachedCatalog(rawJson)
+                    val mergedPoll = mergeLocalVote(catalog.poll, _state.value.userHandle)
                     _state.update {
                         it.copy(
                             artists = catalog.artists,
                             releases = catalog.releases,
+                            playlists = catalog.playlists,
+                            activePoll = mergedPoll,
                             isLoading = false,
                             isRefreshing = false,
                             catalogError = null
@@ -156,13 +184,16 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
             val hasPerm = LocalAudioRepository.hasAudioPermission(appContext)
             _state.update { it.copy(localTracks = local, hasAudioPermission = hasPerm) }
 
-            RnBStarApiClient.fetchCatalog()
+            RnBStarApiClient.fetchCatalog(_state.value.userHandle)
                 .onSuccess { (catalog, rawJson) ->
                     storage.saveCachedCatalog(rawJson)
+                    val mergedPoll = mergeLocalVote(catalog.poll, _state.value.userHandle)
                     _state.update {
                         it.copy(
                             artists = catalog.artists,
                             releases = catalog.releases,
+                            playlists = catalog.playlists,
+                            activePoll = mergedPoll,
                             isLoading = false,
                             isRefreshing = false,
                             catalogError = null
@@ -183,11 +214,100 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun refreshPoll() {
+        viewModelScope.launch {
+            RnBStarApiClient.fetchPoll(_state.value.userHandle)
+                .onSuccess { poll ->
+                    _state.update { it.copy(activePoll = mergeLocalVote(poll, it.userHandle)) }
+                }
+        }
+    }
+
+    fun voteOnPoll(option: String) {
+        val poll = _state.value.activePoll ?: return
+        if (poll.status != "open" || _state.value.pollVoting) return
+        val handle = _state.value.userHandle
+        if (handle.isNullOrBlank()) {
+            _state.update { it.copy(pendingPollVoteOption = option.uppercase()) }
+            showToast("Sign in to vote for the next music video.")
+            setAuthModalOpen(true)
+            return
+        }
+
+        val normalizedOpt = option.uppercase()
+        viewModelScope.launch {
+            _state.update { it.copy(pollVoting = true, pendingPollVoteOption = null) }
+            RnBStarApiClient.submitPollVote(poll.id, normalizedOpt, handle)
+                .onSuccess { (updatedPoll, alreadyVoted) ->
+                    val chosen = updatedPoll?.userVote ?: normalizedOpt
+                    storage.saveLocalPollVote(poll.id, handle, chosen)
+                    _state.update {
+                        it.copy(
+                            pollVoting = false,
+                            activePoll = updatedPoll ?: it.activePoll?.copy(userVote = chosen)
+                        )
+                    }
+                    showToast(
+                        if (alreadyVoted) "You already voted in this poll."
+                        else "Vote counted! Come back tomorrow for the winner."
+                    )
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(pollVoting = false) }
+                    showToast(err.message ?: "Could not record vote. Try again.")
+                }
+        }
+    }
+
+    fun selectPlaylist(playlistId: String?) {
+        _state.update { it.copy(selectedPlaylistId = playlistId) }
+    }
+
+    fun openLyricShare(
+        title: String,
+        artist: String,
+        allLines: List<String>,
+        preselectedIndices: List<Int> = emptyList()
+    ) {
+        val clean = allLines.map { it.trim() }.filter { it.isNotEmpty() }
+        if (clean.isEmpty()) {
+            showToast("No lyrics available to share for this track.")
+            return
+        }
+        _state.update {
+            it.copy(
+                lyricShareRequest = LyricShareRequest(
+                    title = title,
+                    artist = artist,
+                    allLines = clean,
+                    preselectedIndices = preselectedIndices
+                )
+            )
+        }
+    }
+
+    fun dismissLyricShare() {
+        _state.update { it.copy(lyricShareRequest = null) }
+    }
+
+    fun setDailyNotificationsEnabled(enabled: Boolean) {
+        storage.saveDailyNotificationsEnabled(enabled)
+        _state.update { it.copy(dailyNotificationsEnabled = enabled) }
+        if (enabled) {
+            DailySongNotificationScheduler.scheduleNext(appContext)
+            showToast("Weekday 15:00 EAT drop alerts enabled")
+        } else {
+            DailySongNotificationScheduler.cancel(appContext)
+            showToast("Daily drop alerts turned off")
+        }
+    }
+
     fun navigateTo(view: RnBView) {
         _state.update {
             it.copy(
                 activeView = view,
                 selectedReleaseId = if (view == RnBView.DETAIL) it.selectedReleaseId else null,
+                selectedPlaylistId = if (view == RnBView.PLAYLISTS || view == RnBView.DETAIL) it.selectedPlaylistId else null,
                 drawerOpen = false,
                 searchOpen = if (it.globalSearch.isBlank()) false else it.searchOpen,
                 contactSent = if (view == RnBView.CONTACT) false else it.contactSent
@@ -211,14 +331,21 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
             return false
         }
         storage.saveUserHandle(normalized)
+        val pendingVote = _state.value.pendingPollVoteOption
         _state.update {
             it.copy(
                 userHandle = normalized,
                 authModalOpen = false,
-                drawerOpen = false
+                drawerOpen = false,
+                pendingPollVoteOption = null
             )
         }
         showToast("Signed in as $normalized")
+        if (!pendingVote.isNullOrBlank()) {
+            voteOnPoll(pendingVote)
+        } else {
+            refreshPoll()
+        }
         return true
     }
 
@@ -227,10 +354,13 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
         _state.update {
             it.copy(
                 userHandle = null,
-                contactSent = false
+                pendingPollVoteOption = null,
+                contactSent = false,
+                activePoll = it.activePoll?.copy(userVote = null)
             )
         }
         showToast("Signed out")
+        refreshPoll()
     }
 
     fun clearContactSent() {
@@ -274,6 +404,7 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
             it.copy(
                 activeView = RnBView.DISCOVER,
                 selectedReleaseId = null,
+                selectedPlaylistId = null,
                 drawerOpen = false,
                 searchOpen = if (it.globalSearch.isBlank()) false else it.searchOpen
             )
@@ -503,6 +634,10 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
     fun handleSystemBack(): Boolean {
         val cur = _state.value
         return when {
+            cur.lyricShareRequest != null -> {
+                dismissLyricShare()
+                true
+            }
             cur.authModalOpen -> {
                 setAuthModalOpen(false)
                 true
@@ -525,6 +660,10 @@ class RnBStarViewModel(application: Application) : AndroidViewModel(application)
             }
             cur.activeView == RnBView.DETAIL -> {
                 navigateBackFromDetail()
+                true
+            }
+            cur.activeView == RnBView.PLAYLISTS && cur.selectedPlaylistId != null -> {
+                selectPlaylist(null)
                 true
             }
             cur.activeView != RnBView.DISCOVER -> {

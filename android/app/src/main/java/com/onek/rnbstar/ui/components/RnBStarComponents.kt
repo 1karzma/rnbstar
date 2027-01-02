@@ -24,12 +24,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.MailOutline
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -38,6 +40,8 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,6 +60,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -434,8 +439,11 @@ fun AsyncArtworkBox(
 @Composable
 fun RnBStarNavDrawer(
     activeView: RnBView,
+    playlistsCount: Int,
     downloadsCount: Int,
     userHandle: String?,
+    dailyNotificationsEnabled: Boolean,
+    onToggleDailyNotifications: (Boolean) -> Unit,
     onOpenAuth: () -> Unit,
     onSignOut: () -> Unit,
     onNavigate: (RnBView) -> Unit,
@@ -443,6 +451,22 @@ fun RnBStarNavDrawer(
     onRefresh: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val appVersion = remember(context) {
+        runCatching {
+            val pInfo = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            pInfo.versionName?.takeIf { it.isNotBlank() } ?: "1.0.8"
+        }.getOrDefault("1.0.8")
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -503,6 +527,13 @@ fun RnBStarNavDrawer(
                 onClick = { onNavigate(RnBView.DISCOVER) }
             )
             DrawerNavItem(
+                icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                label = "Playlists",
+                count = playlistsCount,
+                active = activeView == RnBView.PLAYLISTS,
+                onClick = { onNavigate(RnBView.PLAYLISTS) }
+            )
+            DrawerNavItem(
                 icon = Icons.Rounded.Download,
                 label = "Downloads",
                 count = downloadsCount,
@@ -517,6 +548,50 @@ fun RnBStarNavDrawer(
             )
 
             Spacer(modifier = Modifier.weight(1f))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(RnBStarColors.Surface2)
+                    .border(1.dp, RnBStarColors.Border, RoundedCornerShape(9.dp))
+                    .clickable { onToggleDailyNotifications(!dailyNotificationsEnabled) }
+                    .padding(horizontal = 11.dp, vertical = 7.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Notifications,
+                    contentDescription = null,
+                    tint = if (dailyNotificationsEnabled) RnBStarColors.Accent else RnBStarColors.TextMuted,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Daily 3 PM drop alerts",
+                        color = RnBStarColors.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Mon–Fri • 15:00 EAT max",
+                        color = RnBStarColors.TextMuted,
+                        fontSize = 10.sp
+                    )
+                }
+                Switch(
+                    checked = dailyNotificationsEnabled,
+                    onCheckedChange = onToggleDailyNotifications,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = RnBStarColors.AccentInk,
+                        checkedTrackColor = RnBStarColors.Accent,
+                        uncheckedThumbColor = RnBStarColors.TextSecondary,
+                        uncheckedTrackColor = RnBStarColors.Bg,
+                        uncheckedBorderColor = RnBStarColors.Border
+                    )
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
 
             Box(
                 modifier = Modifier
@@ -603,7 +678,7 @@ fun RnBStarNavDrawer(
             }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "RnBStar v1.0.6 • 100% Free Lossless FLAC",
+                text = "RnBStar v$appVersion • 100% Free Lossless FLAC",
                 color = RnBStarColors.TextMuted,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 4.dp)

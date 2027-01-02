@@ -9,6 +9,8 @@
 
   let ARTISTS = [];
   let RELEASES = [];
+  let PLAYLISTS = [];
+  let ACTIVE_POLL = null;
   let LOCAL_TRACKS = [];
   let catalogLoading = Boolean(API_BASE);
   let catalogError = '';
@@ -28,16 +30,28 @@
   const persisted = loadPersisted();
 
   const state = {
-    view: 'discover', // discover | downloads | contact | detail
+    view: 'discover', // discover | playlists | downloads | contact | detail
     previousView: 'discover',
     selectedReleaseId: null,
+    selectedPlaylistId: null,
     homeFilter: 'all', // 'all' | 'online' | 'local'
     searchOpen: false,
     globalSearch: '',
     downloadHistory: Array.isArray(persisted?.downloadHistory) ? persisted.downloadHistory : [],
+    pollVotes: persisted?.pollVotes && typeof persisted.pollVotes === 'object' ? persisted.pollVotes : {},
     user: persisted?.user || null,
+    pendingPollVote: null,
+    pollVoting: false,
     showNowPlaying: false,
     showQueueModal: false,
+    npSelectedLyricIndices: [],
+    lyricShare: {
+      open: false,
+      title: '',
+      artist: '',
+      allLines: [],
+      selectedIndices: [],
+    },
     contactMessage: '',
     contactSending: false,
     contactSent: false,
@@ -49,6 +63,7 @@
         STORAGE_KEY,
         JSON.stringify({
           downloadHistory: state.downloadHistory,
+          pollVotes: state.pollVotes,
           user: state.user,
         })
       );
@@ -315,7 +330,7 @@
       startTrackPlayback();
     }
     updatePlaybackUI();
-    if (state.view === 'discover') {
+    if (state.view === 'discover' || state.view === 'playlists') {
       renderCurrentView();
     }
   }
@@ -344,7 +359,11 @@
     player.isPlaying = true;
     startTrackPlayback();
     updatePlaybackUI();
-    if (state.view === 'discover' || (state.view === 'detail' && state.selectedReleaseId === item.releaseId)) {
+    if (
+      state.view === 'discover' ||
+      state.view === 'playlists' ||
+      (state.view === 'detail' && state.selectedReleaseId === item.releaseId)
+    ) {
       renderCurrentView();
     }
   }
@@ -384,7 +403,7 @@
       startTrackPlayback();
     }
     updatePlaybackUI();
-    if (state.view === 'discover' || state.view === 'detail') {
+    if (state.view === 'discover' || state.view === 'playlists' || state.view === 'detail') {
       renderCurrentView();
     }
   }
@@ -411,7 +430,7 @@
     player.isPlaying = true;
     startTrackPlayback();
     updatePlaybackUI();
-    if (state.view === 'discover' || state.view === 'detail') {
+    if (state.view === 'discover' || state.view === 'playlists' || state.view === 'detail') {
       renderCurrentView();
     }
   }
@@ -537,6 +556,9 @@
     close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>',
     download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"></path><polyline points="7.5,11 12,15.5 16.5,11"></polyline><path d="M5 19h14"></path></svg>',
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="11,6 5,12 11,18"></polyline></svg>',
+    playlist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="18" y2="6"></line><line x1="4" y1="11" x2="18" y2="11"></line><line x1="4" y1="16" x2="12" y2="16"></line><polygon points="15,14 20,17 15,20" fill="currentColor" stroke="none"></polygon></svg>',
+    share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>',
   };
 
   function showToast(message) {
@@ -553,6 +575,10 @@
   }
 
   function updateDrawerCounts() {
+    const plEl = document.getElementById('drawer-playlists-count');
+    if (plEl) {
+      plEl.textContent = PLAYLISTS.length ? String(PLAYLISTS.length) : '';
+    }
     const dlEl = document.getElementById('drawer-downloads-count');
     if (dlEl) {
       dlEl.textContent = state.downloadHistory.length ? String(state.downloadHistory.length) : '';
@@ -599,6 +625,11 @@
       dlBtn.hidden = Boolean(item.isLocal);
     }
 
+    const shareBtn = document.getElementById('np-share-card-btn');
+    if (shareBtn) {
+      shareBtn.hidden = !item.lyricsLines.length;
+    }
+
     const scrubber = document.getElementById('np-scrubber');
     if (!player.isScrubbing) {
       scrubber.value = String(Math.round(ratio * 1000));
@@ -622,9 +653,20 @@
 
     if (lastRenderedLyricsKey !== item.key) {
       lastRenderedLyricsKey = item.key;
+      state.npSelectedLyricIndices = [];
       const panel = document.getElementById('np-lyrics-panel');
       if (item.lyricsLines.length) {
-        panel.innerHTML = `<p class="np-lyrics-text">${escapeHtml(item.lyricsLines.join('\n'))}</p>`;
+        panel.innerHTML = `
+          <p class="np-lyric-hint">Tap 1–6 lines to create a shareable lyric card</p>
+          <div class="np-lyrics-lines">
+            ${item.lyricsLines
+              .map(
+                (line, idx) =>
+                  `<button type="button" class="np-lyric-line" data-lyric-idx="${idx}">${escapeHtml(line)}</button>`
+              )
+              .join('')}
+          </div>
+        `;
       } else {
         panel.innerHTML = `
           <div class="np-lyrics-empty">
@@ -635,6 +677,24 @@
         `;
       }
       panel.scrollTop = 0;
+    }
+
+    syncNpLyricSelectionUI();
+  }
+
+  function syncNpLyricSelectionUI() {
+    const selectedSet = new Set(state.npSelectedLyricIndices);
+    document.querySelectorAll('#np-lyrics-panel .np-lyric-line').forEach((btn) => {
+      btn.classList.toggle('selected', selectedSet.has(Number(btn.dataset.lyricIdx)));
+    });
+    const bar = document.getElementById('np-selection-bar');
+    const countEl = document.getElementById('np-selection-count');
+    if (!bar || !countEl) return;
+    if (selectedSet.size > 0) {
+      bar.hidden = false;
+      countEl.textContent = `${selectedSet.size} line${selectedSet.size === 1 ? '' : 's'} selected`;
+    } else {
+      bar.hidden = true;
     }
   }
 
@@ -831,6 +891,92 @@
     }
   }
 
+  function getPlaylistTracks(playlist) {
+    if (!playlist || !Array.isArray(playlist.releaseIds)) return [];
+    const online = getOnlineTracks();
+    const out = [];
+    playlist.releaseIds.forEach((relId) => {
+      online.forEach((t) => {
+        if (t.releaseId === relId) out.push(t);
+      });
+    });
+    return out;
+  }
+
+  function getEffectiveUserVote(poll) {
+    if (!poll) return null;
+    if (poll.userVote === 'A' || poll.userVote === 'B') return poll.userVote;
+    const handleKey = state.user?.handle ? state.user.handle.toLowerCase() : '';
+    const cached = state.pollVotes?.[poll.id];
+    if (handleKey && cached && cached.handle === handleKey && (cached.option === 'A' || cached.option === 'B')) {
+      return cached.option;
+    }
+    return null;
+  }
+
+  function renderVotePollCard() {
+    if (!ACTIVE_POLL) return '';
+    if (state.homeFilter === 'local' || state.globalSearch.trim()) return '';
+
+    const poll = ACTIVE_POLL;
+    const userVote = getEffectiveUserVote(poll);
+    const total = Number(poll.totalVotes || 0);
+    const va = Number(poll.votesA || 0);
+    const vb = Number(poll.votesB || 0);
+    const pctA = total > 0 ? Math.round((va / total) * 100) : 0;
+    const pctB = total > 0 ? 100 - pctA : 0;
+    const isClosed = poll.status === 'closed';
+    const showResults = Boolean(userVote) || isClosed;
+    const winnerRel = poll.winnerReleaseId ? getRelease(poll.winnerReleaseId) : null;
+
+    const badgeClass = isClosed ? 'winner' : userVote ? 'voted' : 'open';
+    const badgeLabel = isClosed ? (poll.winnerOption ? 'WINNER' : 'CLOSED') : userVote ? 'VOTED' : 'OPEN';
+    const subtitle = userVote && !isClosed
+      ? 'Vote counted • Come back tomorrow to hear the winner'
+      : isClosed && poll.winnerOption
+      ? `Winner: ${poll.winnerOption === 'A' ? poll.optionA : poll.optionB}`
+      : poll.subtitle || 'Tap once to vote — come back tomorrow to hear the winner';
+
+    const renderOpt = (optKey, label, count, pct) => {
+      const isSelected = userVote === optKey;
+      const isWinner = isClosed && poll.winnerOption === optKey;
+      const disabled = isClosed || Boolean(userVote) || state.pollVoting;
+      return `
+        <button
+          type="button"
+          class="vote-option-btn ${isSelected ? 'selected' : ''} ${isWinner ? 'winner' : ''}"
+          data-poll-vote="${optKey}"
+          ${disabled ? 'disabled' : ''}
+        >
+          ${showResults ? `<span class="vote-option-fill" style="width:${pct}%"></span>` : ''}
+          <span class="vote-option-label">${isSelected ? '✓ ' : ''}${escapeHtml(label)}</span>
+          ${showResults ? `<span class="vote-option-pct num">${pct}% (${count})</span>` : ''}
+        </button>
+      `;
+    };
+
+    return `
+      <section class="vote-poll-card" aria-label="Music video vote poll">
+        <div class="vote-poll-top">
+          <span class="vote-poll-kicker">MUSIC VIDEO VOTE</span>
+          <span class="vote-status-pill ${badgeClass}">${badgeLabel}</span>
+          ${total > 0 ? `<span class="vote-poll-total num">${total} vote${total === 1 ? '' : 's'}</span>` : ''}
+        </div>
+        <h2 class="vote-poll-title">${escapeHtml(poll.question)}</h2>
+        <p class="vote-poll-sub">${escapeHtml(subtitle)}</p>
+        <div class="vote-options-grid">
+          ${renderOpt('A', poll.optionA, va, pctA)}
+          ${renderOpt('B', poll.optionB, vb, pctB)}
+        </div>
+        ${
+          isClosed && winnerRel
+            ? `<button type="button" class="vote-winner-cta" data-play-poll-winner="${escapeHtml(winnerRel.id)}">${ICONS.play}<span>Listen to Winner</span></button>`
+            : ''
+        }
+      </section>
+    `;
+  }
+
   function renderDiscoverView() {
     const onlineCount = getOnlineTracks().length;
     const localCount = LOCAL_TRACKS.length;
@@ -854,7 +1000,118 @@
       ${renderViewSearchBar('Filter songs, artists...')}
     `;
 
-    return `${controlsHtml}<div id="view-results">${renderDiscoverResultsHtml(allTracks, filteredTracks)}</div>`;
+    return `${controlsHtml}${renderVotePollCard()}<div id="view-results">${renderDiscoverResultsHtml(allTracks, filteredTracks)}</div>`;
+  }
+
+  function renderPlaylistsView() {
+    if (state.selectedPlaylistId) {
+      const playlist = PLAYLISTS.find((p) => p.id === state.selectedPlaylistId);
+      if (!playlist) {
+        return `
+          <div class="detail-back-bar">
+            <button type="button" class="back-btn" data-playlist-back>
+              ${ICONS.back}
+              <span>Playlists</span>
+            </button>
+          </div>
+          <div class="empty-state">
+            <h3 class="empty-state-title">Playlist not found</h3>
+            <p class="empty-state-desc">This playlist may have been removed.</p>
+            <button type="button" class="btn-primary" data-playlist-back>Back to Playlists</button>
+          </div>
+        `;
+      }
+
+      const tracks = getPlaylistTracks(playlist);
+      return `
+        <div class="detail-back-bar">
+          <button type="button" class="back-btn" data-playlist-back>
+            ${ICONS.back}
+            <span>Playlists</span>
+          </button>
+        </div>
+        <div class="playlist-detail-header">
+          <h1 class="playlist-detail-title">${escapeHtml(playlist.name)}</h1>
+          ${playlist.description ? `<p class="playlist-detail-desc">${escapeHtml(playlist.description)}</p>` : ''}
+          ${
+            tracks.length
+              ? `
+                <div class="playlist-detail-actions">
+                  <button type="button" class="btn-primary" data-playlist-play-all="${escapeHtml(playlist.id)}">${ICONS.play}<span>Play All</span></button>
+                  <button type="button" class="btn-ghost" data-playlist-shuffle="${escapeHtml(playlist.id)}">${ICONS.shuffle}<span>Shuffle</span></button>
+                </div>
+              `
+              : ''
+          }
+        </div>
+        ${
+          tracks.length
+            ? `<div class="music-track-list">${tracks
+                .map((item) => {
+                  const isCurrent = player.trackKey === item.key;
+                  const isPlaying = isCurrent && player.isPlaying;
+                  return `
+                    <button
+                      type="button"
+                      class="audio-track-row ${isCurrent ? 'current' : ''}"
+                      data-playlist-play-key="${escapeHtml(item.key)}"
+                      data-playlist-id="${escapeHtml(playlist.id)}"
+                    >
+                      <span class="track-icon-box" aria-hidden="true">${isPlaying ? ICONS.graphicEq : ICONS.musicNote}</span>
+                      <span class="track-row-body">
+                        <span class="track-row-name">${escapeHtml(item.title)}</span>
+                        <span class="track-row-sub"><span class="track-row-artist">${escapeHtml(item.artistName)}</span></span>
+                      </span>
+                      <span class="track-row-duration num">${formatTime(item.duration)}</span>
+                    </button>
+                  `;
+                })
+                .join('')}</div>`
+            : `
+              <div class="empty-state">
+                <h3 class="empty-state-title">New tracks for this playlist drop soon.</h3>
+                <p class="empty-state-desc">Check back after the next RnBStar release.</p>
+                <button type="button" class="btn-primary" data-go-view="discover">Browse Music</button>
+              </div>
+            `
+        }
+      `;
+    }
+
+    return `
+      <div class="page-header">
+        <div class="page-header-row">
+          <div>
+            <h1 class="page-title">Playlists</h1>
+            <p class="page-subtitle">Curated R&amp;B mood playlists</p>
+          </div>
+        </div>
+      </div>
+      ${
+        PLAYLISTS.length
+          ? `<div class="music-track-list">
+              ${PLAYLISTS.map((pl) => {
+                const count = getPlaylistTracks(pl).length;
+                return `
+                  <button type="button" class="playlist-card" data-open-playlist="${escapeHtml(pl.id)}">
+                    <span class="playlist-icon-box" aria-hidden="true">${ICONS.playlist}</span>
+                    <span class="playlist-card-body">
+                      <div class="playlist-card-title">${escapeHtml(pl.name)}</div>
+                      ${pl.description ? `<div class="playlist-card-desc">${escapeHtml(pl.description)}</div>` : ''}
+                    </span>
+                    <span class="playlist-count-pill num">${count} track${count === 1 ? '' : 's'}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>`
+          : `
+            <div class="empty-state">
+              <h3 class="empty-state-title">${catalogLoading ? 'Loading playlists...' : 'No playlists yet'}</h3>
+              <p class="empty-state-desc">Curated mood playlists will appear here automatically.</p>
+            </div>
+          `
+      }
+    `;
   }
 
   function renderDownloadsView() {
@@ -977,6 +1234,8 @@
       `
       : `<p class="single-footer-note">Lossless FLAC &bull; 100% Free</p>`;
 
+    const activeLyrics = getReleaseLyrics(rel, activeTrack);
+
     return `
       <div class="detail-back-bar">
         <button type="button" class="back-btn" id="detail-back-btn">
@@ -1021,6 +1280,11 @@
           <span>Free Download (FLAC)</span>
           ${ICONS.download}
         </button>
+        ${
+          activeLyrics.length
+            ? `<button type="button" class="detail-share-btn" data-detail-share-card="${escapeHtml(rel.id)}" data-detail-track-idx="${player.releaseId === rel.id ? player.trackIndex : 0}">${ICONS.share}<span>Share Card</span></button>`
+            : ''
+        }
       </div>
 
       ${tracklistHtml}
@@ -1099,6 +1363,9 @@
     let html = '';
 
     switch (state.view) {
+      case 'playlists':
+        html = renderPlaylistsView();
+        break;
       case 'downloads':
         html = renderDownloadsView();
         break;
@@ -1125,14 +1392,374 @@
     } else {
       state.selectedReleaseId = null;
     }
+    if (viewName === 'playlists') {
+      state.selectedPlaylistId = opts.playlistId || null;
+    } else if (viewName !== 'detail') {
+      state.selectedPlaylistId = null;
+    }
     if (viewName === 'contact') {
       state.contactSent = false;
     }
     if (!state.globalSearch.trim()) state.searchOpen = false;
-    state.view = ['discover', 'downloads', 'contact', 'detail'].includes(viewName) ? viewName : 'discover';
+    state.view = ['discover', 'playlists', 'downloads', 'contact', 'detail'].includes(viewName)
+      ? viewName
+      : 'discover';
     closeDrawer();
     renderCurrentView();
     window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  /* ------------------------------------------------------------------------
+     Music Video Vote Poll Helpers
+     ------------------------------------------------------------------------ */
+
+  async function refreshPoll() {
+    if (!API_BASE) return;
+    try {
+      const voter = state.user?.handle ? `?voter=${encodeURIComponent(state.user.handle)}` : '';
+      const res = await fetch(`${API_BASE.replace(/\/+$/, '')}/api/poll${voter}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      ACTIVE_POLL = data.poll || null;
+      if (state.view === 'discover') renderCurrentView();
+    } catch {
+      // Ignore transient poll refresh errors
+    }
+  }
+
+  async function submitPollVote(option) {
+    if (!ACTIVE_POLL || state.pollVoting) return;
+    const poll = ACTIVE_POLL;
+    if (poll.status !== 'open') return;
+
+    if (!state.user?.handle) {
+      state.pendingPollVote = { pollId: poll.id, option };
+      showToast('Sign in to vote for the next music video.');
+      openAuthModal();
+      return;
+    }
+
+    const handle = state.user.handle;
+    state.pollVoting = true;
+    renderCurrentView();
+    try {
+      const res = await fetch(`${API_BASE.replace(/\/+$/, '')}/api/poll/vote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pollId: poll.id,
+          option,
+          voterHandle: handle,
+          source: 'web',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Could not submit vote (${res.status})`);
+      }
+      if (data.poll) {
+        ACTIVE_POLL = data.poll;
+      }
+      const chosen = data.poll?.userVote || option;
+      state.pollVotes[poll.id] = { handle: handle.toLowerCase(), option: chosen };
+      persistState();
+      showToast(data.alreadyVoted ? 'You already voted in this poll.' : 'Vote counted! Come back tomorrow for the winner.');
+    } catch (err) {
+      showToast(err?.message || 'Could not record vote. Try again.');
+    } finally {
+      state.pollVoting = false;
+      state.pendingPollVote = null;
+      if (state.view === 'discover') renderCurrentView();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Shareable Lyric Card (1080x1920 9:16 Dark 1K Theme, bottom-left "RnBStar.")
+     ------------------------------------------------------------------------ */
+
+  function drawRoundedRect(ctx, x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+    ctx.lineTo(x + radius, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+  }
+
+  function wrapCanvasText(ctx, text, maxWidth) {
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    const lines = [];
+    let current = words[0];
+    for (let i = 1; i < words.length; i++) {
+      const candidate = `${current} ${words[i]}`;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = words[i];
+      }
+    }
+    lines.push(current);
+    return lines;
+  }
+
+  function drawLyricCardCanvas(canvas, { lines, title, artist }) {
+    const W = 1080;
+    const H = 1920;
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const FONT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif';
+
+    // 1. Deep obsidian-slate canvas (#0C0E12) with subtle #6EA4D8 radial ambient glow
+    ctx.fillStyle = '#0C0E12';
+    ctx.fillRect(0, 0, W, H);
+
+    const glow = ctx.createRadialGradient(W * 0.78, H * 0.24, 40, W * 0.78, H * 0.24, 820);
+    glow.addColorStop(0, 'rgba(110, 164, 216, 0.16)');
+    glow.addColorStop(0.55, 'rgba(110, 164, 216, 0.05)');
+    glow.addColorStop(1, 'rgba(12, 14, 18, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    const lowGlow = ctx.createRadialGradient(W * 0.18, H * 0.85, 20, W * 0.18, H * 0.85, 580);
+    lowGlow.addColorStop(0, 'rgba(110, 164, 216, 0.09)');
+    lowGlow.addColorStop(1, 'rgba(12, 14, 18, 0)');
+    ctx.fillStyle = lowGlow;
+    ctx.fillRect(0, 0, W, H);
+
+    // 2. Centered elevated #141820 card with 2px #262D3B border and 36px corner radius
+    const cardMarginX = 76;
+    const cardW = W - cardMarginX * 2;
+    const innerPadX = 68;
+    const accentBarW = 8;
+    const accentGap = 32;
+    const textMaxW = cardW - innerPadX * 2 - accentBarW - accentGap;
+
+    const cleanLines = (lines && lines.length ? lines : ['No lyrics selected']).slice(0, 6);
+    const totalChars = cleanLines.join(' ').length;
+    let fontSize = 54;
+    if (cleanLines.length >= 5 || totalChars > 190) fontSize = 42;
+    else if (cleanLines.length >= 4 || totalChars > 130) fontSize = 48;
+    else if (totalChars < 60 && cleanLines.length <= 2) fontSize = 64;
+
+    // Fit dynamically so text never clips or overflows card height
+    let wrappedRows = [];
+    let lineHeight = Math.round(fontSize * 1.42);
+    while (fontSize >= 32) {
+      ctx.font = `700 ${fontSize}px ${FONT_STACK}`;
+      wrappedRows = [];
+      cleanLines.forEach((rawLine) => {
+        const chunks = wrapCanvasText(ctx, rawLine, textMaxW);
+        chunks.forEach((c) => wrappedRows.push(c));
+      });
+      lineHeight = Math.round(fontSize * 1.42);
+      if (wrappedRows.length * lineHeight <= 880) break;
+      fontSize -= 2;
+    }
+
+    const lyricsBlockH = wrappedRows.length * lineHeight;
+    const topPad = 88;
+    const dividerGapTop = 58;
+    const dividerGapBottom = 42;
+    const metaBlockH = 98;
+    const bottomPad = 76;
+    const cardH = Math.max(540, topPad + lyricsBlockH + dividerGapTop + dividerGapBottom + metaBlockH + bottomPad);
+    const cardY = Math.round((H - 180 - cardH) / 2);
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+    ctx.shadowBlur = 64;
+    ctx.shadowOffsetY = 24;
+    drawRoundedRect(ctx, cardMarginX, cardY, cardW, cardH, 36);
+    ctx.fillStyle = '#141820';
+    ctx.fill();
+    ctx.restore();
+
+    drawRoundedRect(ctx, cardMarginX, cardY, cardW, cardH, 36);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#262D3B';
+    ctx.stroke();
+
+    // 3. Left steel-blue accent bar (#6EA4D8) + wrapped lyric lines (#EDF1F7)
+    const contentX = cardMarginX + innerPadX;
+    const lyricsY = cardY + topPad;
+
+    drawRoundedRect(ctx, contentX, lyricsY + 6, accentBarW, Math.max(48, lyricsBlockH - 12), 4);
+    ctx.fillStyle = '#6EA4D8';
+    ctx.fill();
+
+    ctx.font = `700 ${fontSize}px ${FONT_STACK}`;
+    ctx.fillStyle = '#EDF1F7';
+    ctx.textBaseline = 'top';
+    const textX = contentX + accentBarW + accentGap;
+    wrappedRows.forEach((rowText, idx) => {
+      ctx.fillText(rowText, textX, lyricsY + idx * lineHeight);
+    });
+
+    // 4. Hairline #262D3B divider + track title (#EDF1F7) & artist (#8B95A7)
+    const dividerY = lyricsY + lyricsBlockH + dividerGapTop;
+    ctx.fillStyle = '#262D3B';
+    ctx.fillRect(contentX, dividerY, cardW - innerPadX * 2, 2);
+
+    const metaY = dividerY + dividerGapBottom;
+    ctx.font = `700 38px ${FONT_STACK}`;
+    ctx.fillStyle = '#EDF1F7';
+    ctx.fillText(String(title || 'Untitled').slice(0, 38), contentX, metaY);
+
+    ctx.font = `500 28px ${FONT_STACK}`;
+    ctx.fillStyle = '#8B95A7';
+    ctx.fillText(String(artist || 'RnBStar').slice(0, 46), contentX, metaY + 52);
+
+    // 5. Bottom-left "RnBStar." logo box (aligned with card left margin, above Stories/Status overlays)
+    const brandFontSize = 36;
+    ctx.font = `800 ${brandFontSize}px ${FONT_STACK}`;
+    const wordWidth = ctx.measureText('RnBStar').width;
+    const dotWidth = ctx.measureText('.').width;
+    const boxPadX = 30;
+    const boxPadY = 20;
+    const boxW = Math.ceil(wordWidth + dotWidth + boxPadX * 2);
+    const boxH = brandFontSize + boxPadY * 2;
+    const boxX = cardMarginX;
+    const boxY = H - 150 - boxH;
+
+    drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 16);
+    ctx.fillStyle = '#1B202B';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#262D3B';
+    ctx.stroke();
+
+    ctx.textBaseline = 'middle';
+    const textCenterY = boxY + boxH / 2 + 1;
+    ctx.fillStyle = '#EDF1F7';
+    ctx.fillText('RnBStar', boxX + boxPadX, textCenterY);
+    ctx.fillStyle = '#6EA4D8';
+    ctx.fillText('.', boxX + boxPadX + wordWidth, textCenterY);
+  }
+
+  function renderLyricShareModal() {
+    const backdrop = document.getElementById('lyric-share-modal-backdrop');
+    if (!backdrop) return;
+    if (!state.lyricShare.open) {
+      backdrop.hidden = true;
+      return;
+    }
+    backdrop.hidden = false;
+
+    const { allLines, selectedIndices, title, artist } = state.lyricShare;
+    const selectedSet = new Set(selectedIndices);
+    const chosenLines = selectedIndices
+      .slice()
+      .sort((a, b) => a - b)
+      .map((i) => allLines[i])
+      .filter(Boolean);
+
+    const canvas = document.getElementById('lyric-card-preview');
+    if (canvas) {
+      drawLyricCardCanvas(canvas, { lines: chosenLines, title, artist });
+    }
+
+    const label = document.getElementById('lyric-picker-label');
+    if (label) {
+      label.textContent = `Selected ${chosenLines.length}/6 lines — tap to toggle`;
+    }
+
+    const listEl = document.getElementById('lyric-picker-list');
+    if (listEl) {
+      listEl.innerHTML = allLines
+        .map(
+          (line, idx) =>
+            `<button type="button" class="lyric-picker-line ${selectedSet.has(idx) ? 'selected' : ''}" data-share-toggle-idx="${idx}">${escapeHtml(line)}</button>`
+        )
+        .join('');
+    }
+  }
+
+  function openLyricShareModal({ title, artist, allLines, preselectedIndices = [] }) {
+    const clean = Array.isArray(allLines) ? allLines.filter(Boolean) : [];
+    if (!clean.length) {
+      showToast('No lyrics available to share for this track.');
+      return;
+    }
+    let indices = preselectedIndices.filter((i) => i >= 0 && i < clean.length).slice(0, 6);
+    if (!indices.length) {
+      indices = clean.slice(0, Math.min(4, clean.length)).map((_, i) => i);
+    }
+    state.lyricShare = {
+      open: true,
+      title: title || 'Untitled',
+      artist: artist || 'RnBStar',
+      allLines: clean,
+      selectedIndices: indices,
+    };
+    renderLyricShareModal();
+  }
+
+  function closeLyricShareModal() {
+    state.lyricShare.open = false;
+    renderLyricShareModal();
+  }
+
+  function canvasToPngBlob(canvas) {
+    return new Promise((resolve) => {
+      canvas.toBlob((blob) => resolve(blob), 'image/png', 1.0);
+    });
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function shareOrSaveLyricCard(forceSaveOnly = false) {
+    const canvas = document.getElementById('lyric-card-preview');
+    if (!canvas) return;
+    const blob = await canvasToPngBlob(canvas);
+    if (!blob) {
+      showToast('Could not generate lyric card image.');
+      return;
+    }
+    const slug = (state.lyricShare.title || 'rnbstar')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'rnbstar';
+    const filename = `${slug}-lyric-card.png`;
+
+    if (!forceSaveOnly && navigator.share && typeof File !== 'undefined') {
+      const file = new File([blob], filename, { type: 'image/png' });
+      const canShareFiles = !navigator.canShare || navigator.canShare({ files: [file] });
+      if (canShareFiles) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: `${state.lyricShare.title} — RnBStar.`,
+          });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+    }
+
+    downloadBlob(blob, filename);
+    showToast('Lyric card saved — post to WhatsApp Status or Instagram Stories');
   }
 
   async function submitContactForm() {
@@ -1312,6 +1939,87 @@
       state.showNowPlaying = false;
       updateNowPlayingOverlay();
     });
+    document.getElementById('np-share-card-btn').addEventListener('click', () => {
+      const item = getCurrentTrackItem();
+      if (!item) return;
+      let pre = state.npSelectedLyricIndices.slice();
+      if (!pre.length) {
+        const selText = String(window.getSelection?.() || '').trim();
+        if (selText) {
+          const selLines = selText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+          const matched = [];
+          item.lyricsLines.forEach((line, idx) => {
+            if (matched.length < 6 && selLines.some((s) => line.includes(s) || s.includes(line))) {
+              matched.push(idx);
+            }
+          });
+          if (matched.length) pre = matched;
+        }
+      }
+      openLyricShareModal({
+        title: item.title,
+        artist: item.artistName,
+        allLines: item.lyricsLines,
+        preselectedIndices: pre,
+      });
+    });
+    document.getElementById('np-lyrics-panel').addEventListener('click', (e) => {
+      const lineBtn = e.target.closest('[data-lyric-idx]');
+      if (!lineBtn) return;
+      const idx = Number(lineBtn.dataset.lyricIdx);
+      const pos = state.npSelectedLyricIndices.indexOf(idx);
+      if (pos >= 0) {
+        state.npSelectedLyricIndices.splice(pos, 1);
+      } else if (state.npSelectedLyricIndices.length < 6) {
+        state.npSelectedLyricIndices.push(idx);
+        state.npSelectedLyricIndices.sort((a, b) => a - b);
+      } else {
+        showToast('Select up to 6 lines for a lyric card.');
+      }
+      syncNpLyricSelectionUI();
+    });
+    document.getElementById('np-selection-clear').addEventListener('click', () => {
+      state.npSelectedLyricIndices = [];
+      syncNpLyricSelectionUI();
+    });
+    document.getElementById('np-selection-share').addEventListener('click', () => {
+      const item = getCurrentTrackItem();
+      if (!item) return;
+      openLyricShareModal({
+        title: item.title,
+        artist: item.artistName,
+        allLines: item.lyricsLines,
+        preselectedIndices: state.npSelectedLyricIndices.slice(),
+      });
+    });
+
+    document.getElementById('lyric-share-close').addEventListener('click', closeLyricShareModal);
+    document.getElementById('lyric-share-modal-backdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'lyric-share-modal-backdrop') closeLyricShareModal();
+    });
+    document.getElementById('lyric-picker-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-share-toggle-idx]');
+      if (!btn) return;
+      const idx = Number(btn.dataset.shareToggleIdx);
+      const cur = state.lyricShare.selectedIndices;
+      const pos = cur.indexOf(idx);
+      if (pos >= 0) {
+        if (cur.length <= 1) {
+          showToast('Keep at least 1 line selected.');
+          return;
+        }
+        cur.splice(pos, 1);
+      } else if (cur.length < 6) {
+        cur.push(idx);
+        cur.sort((a, b) => a - b);
+      } else {
+        showToast('Select up to 6 lines for a lyric card.');
+      }
+      renderLyricShareModal();
+    });
+    document.getElementById('lyric-share-native-btn').addEventListener('click', () => shareOrSaveLyricCard(false));
+    document.getElementById('lyric-save-png-btn').addEventListener('click', () => shareOrSaveLyricCard(true));
+
     document.getElementById('np-queue-btn').addEventListener('click', () => {
       state.showQueueModal = true;
       renderQueueModal();
@@ -1402,17 +2110,26 @@
       updateDrawerCounts();
       closeAuthModal();
       showToast(`Signed in as ${normalized}`);
-      if (state.view === 'contact') {
+      if (state.pendingPollVote && ACTIVE_POLL && state.pendingPollVote.pollId === ACTIVE_POLL.id) {
+        const pendingOpt = state.pendingPollVote.option;
+        state.pendingPollVote = null;
+        submitPollVote(pendingOpt);
+      } else {
+        refreshPoll();
+      }
+      if (state.view === 'contact' || state.view === 'discover') {
         renderCurrentView();
       }
     });
 
     document.getElementById('drawer-signout-btn').addEventListener('click', () => {
       state.user = null;
+      state.pendingPollVote = null;
       persistState();
       updateDrawerCounts();
       showToast('Signed out');
-      if (state.view === 'contact') {
+      refreshPoll();
+      if (state.view === 'contact' || state.view === 'discover') {
         renderCurrentView();
       }
     });
@@ -1441,6 +2158,82 @@
     });
 
     appViewEl.addEventListener('click', (e) => {
+      const pollVoteBtn = e.target.closest('[data-poll-vote]');
+      if (pollVoteBtn) {
+        submitPollVote(pollVoteBtn.dataset.pollVote);
+        return;
+      }
+
+      const winnerBtn = e.target.closest('[data-play-poll-winner]');
+      if (winnerBtn) {
+        const relId = winnerBtn.dataset.playPollWinner;
+        playTrack(relId, 0);
+        navigateTo('detail', { releaseId: relId });
+        return;
+      }
+
+      const openPlBtn = e.target.closest('[data-open-playlist]');
+      if (openPlBtn) {
+        state.selectedPlaylistId = openPlBtn.dataset.openPlaylist;
+        renderCurrentView();
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        return;
+      }
+
+      if (e.target.closest('[data-playlist-back]')) {
+        state.selectedPlaylistId = null;
+        renderCurrentView();
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        return;
+      }
+
+      const plPlayAll = e.target.closest('[data-playlist-play-all]');
+      if (plPlayAll) {
+        const pl = PLAYLISTS.find((p) => p.id === plPlayAll.dataset.playlistPlayAll);
+        const tracks = getPlaylistTracks(pl);
+        if (tracks.length) {
+          player.shuffleEnabled = false;
+          playTrackByKey(tracks[0].key, tracks);
+        }
+        return;
+      }
+
+      const plShuffle = e.target.closest('[data-playlist-shuffle]');
+      if (plShuffle) {
+        const pl = PLAYLISTS.find((p) => p.id === plShuffle.dataset.playlistShuffle);
+        const tracks = getPlaylistTracks(pl);
+        if (tracks.length) {
+          const shuffled = shuffleArray(tracks);
+          player.shuffleEnabled = true;
+          playTrackByKey(shuffled[0].key, shuffled);
+        }
+        return;
+      }
+
+      const plTrackRow = e.target.closest('[data-playlist-play-key]');
+      if (plTrackRow) {
+        const pl = PLAYLISTS.find((p) => p.id === plTrackRow.dataset.playlistId);
+        const tracks = getPlaylistTracks(pl);
+        playTrackByKey(plTrackRow.dataset.playlistPlayKey, tracks);
+        return;
+      }
+
+      const detailShareBtn = e.target.closest('[data-detail-share-card]');
+      if (detailShareBtn) {
+        const rel = getRelease(detailShareBtn.dataset.detailShareCard);
+        if (rel) {
+          const idx = Number(detailShareBtn.dataset.detailTrackIdx || 0);
+          const track = rel.tracks?.[idx] || rel.tracks?.[0];
+          const artist = getArtist(rel.artistId);
+          openLyricShareModal({
+            title: track?.title || rel.title,
+            artist: artist ? artist.name : 'RnBStar',
+            allLines: getReleaseLyrics(rel, track),
+          });
+        }
+        return;
+      }
+
       if (e.target.closest('[data-open-auth]')) {
         openAuthModal();
         return;
@@ -1566,7 +2359,9 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        if (state.showQueueModal) {
+        if (state.lyricShare.open) {
+          closeLyricShareModal();
+        } else if (state.showQueueModal) {
           closeQueue();
         } else if (state.showNowPlaying) {
           state.showNowPlaying = false;
@@ -1595,11 +2390,14 @@
     catalogError = '';
     renderCurrentView();
     try {
-      const res = await fetch(`${API_BASE.replace(/\/+$/, '')}/api/catalog`);
+      const voter = state.user?.handle ? `?voter=${encodeURIComponent(state.user.handle)}` : '';
+      const res = await fetch(`${API_BASE.replace(/\/+$/, '')}/api/catalog${voter}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       ARTISTS = Array.isArray(data.artists) ? data.artists : [];
       RELEASES = Array.isArray(data.releases) ? data.releases : [];
+      PLAYLISTS = Array.isArray(data.playlists) ? data.playlists : [];
+      ACTIVE_POLL = data.poll || null;
     } catch (err) {
       catalogError = err?.message || 'Failed to reach catalog API';
     } finally {

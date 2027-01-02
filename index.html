@@ -84,6 +84,15 @@
         </div>
 
         <div class="np-header-actions">
+          <button type="button" class="tactile-icon-btn" id="np-share-card-btn" aria-label="Share lyric card" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3"></circle>
+              <circle cx="6" cy="12" r="3"></circle>
+              <circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+            </svg>
+          </button>
           <button type="button" class="tactile-icon-btn" id="np-queue-btn" aria-label="Open Up Next queue">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="4" y1="6" x2="18" y2="6"></line>
@@ -103,7 +112,16 @@
       </div>
 
       <!-- Scrollable Tagged Lyrics Panel -->
-      <div class="np-lyrics-panel" id="np-lyrics-panel"></div>
+      <div class="np-lyrics-wrap">
+        <div class="np-lyrics-panel" id="np-lyrics-panel"></div>
+        <div class="np-selection-bar" id="np-selection-bar" hidden>
+          <span class="np-selection-count num" id="np-selection-count">0 lines selected</span>
+          <div class="np-selection-actions">
+            <button type="button" class="btn-ghost-sm" id="np-selection-clear">Clear</button>
+            <button type="button" class="btn-primary-sm" id="np-selection-share">Share Card</button>
+          </div>
+        </div>
+      </div>
 
       <!-- Track Title & Artist -->
       <div class="np-track-meta">
@@ -218,6 +236,16 @@
           </svg>
           <span>Music</span>
         </button>
+        <button type="button" class="drawer-nav-item" data-nav="playlists">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="6" x2="18" y2="6"></line>
+            <line x1="4" y1="11" x2="18" y2="11"></line>
+            <line x1="4" y1="16" x2="12" y2="16"></line>
+            <polygon points="15,14 20,17 15,20" fill="currentColor" stroke="none"></polygon>
+          </svg>
+          <span>Playlists</span>
+          <span class="drawer-count num" id="drawer-playlists-count"></span>
+        </button>
         <button type="button" class="drawer-nav-item" data-nav="downloads">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 4v11"></path>
@@ -300,6 +328,33 @@
           <button type="submit" class="btn-primary">Save &amp; Continue</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Shareable Lyric Card Modal (1K Theme 9:16 Card with bottom-left "RnBStar." logo box) -->
+  <div class="modal-backdrop" id="lyric-share-modal-backdrop" hidden>
+    <div class="modal-card lyric-share-modal-card" role="dialog" aria-modal="true" aria-labelledby="lyric-share-modal-title">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="lyric-share-modal-title">Share Lyric Card</h2>
+          <p class="modal-subtitle">9:16 ready for WhatsApp Status &amp; Instagram Stories</p>
+        </div>
+        <button type="button" class="tactile-icon-btn" id="lyric-share-close" aria-label="Close share lyric card modal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="lyric-preview-wrap">
+        <canvas id="lyric-card-preview" class="lyric-card-canvas" width="1080" height="1920"></canvas>
+      </div>
+      <div class="lyric-picker-label" id="lyric-picker-label">Tap lyrics below to include (1–6 lines)</div>
+      <div class="lyric-picker-list" id="lyric-picker-list"></div>
+      <div class="lyric-share-actions">
+        <button type="button" class="btn-ghost" id="lyric-save-png-btn">Save PNG</button>
+        <button type="button" class="btn-primary" id="lyric-share-native-btn">Share Card</button>
+      </div>
     </div>
   </div>
 

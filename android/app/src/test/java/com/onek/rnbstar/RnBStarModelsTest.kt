@@ -202,6 +202,7 @@ class RnBStarModelsTest {
     @Test
     fun normalizesHandlesAndValidatesContactMessage() {
         assertTrue(RnBView.entries.contains(RnBView.CONTACT))
+        assertTrue(RnBView.entries.contains(RnBView.PLAYLISTS))
 
         assertEquals("@1K", RnBStarDomain.normalizeHandle("1K"))
         assertEquals("@YourHandle", RnBStarDomain.normalizeHandle("  @Your Handle  "))
@@ -222,5 +223,71 @@ class RnBStarModelsTest {
             RnBStarDomain.validateContactMessage("@1K", "hi")
         )
         assertNull(RnBStarDomain.validateContactMessage("@1K", "Requesting a track"))
+    }
+
+    @Test
+    fun decodesPlaylistsAndPollWithBackwardCompatibility() {
+        val oldCatalog = RnBStarJsonCodec.decodeCatalog(sampleCatalogJson)
+        assertTrue(oldCatalog.playlists.isEmpty())
+        assertNull(oldCatalog.poll)
+
+        val extendedJson = """
+            {
+              "artists": [
+                { "id": "a1", "name": "Chris Brown" }
+              ],
+              "releases": [
+                {
+                  "id": "puppet",
+                  "artistId": "a1",
+                  "title": "Puppet",
+                  "type": "Single",
+                  "tracks": [
+                    { "id": "t1", "title": "Puppet", "duration": 180, "audioUrl": "https://example.com/p.flac" }
+                  ]
+                }
+              ],
+              "playlists": [
+                {
+                  "id": "late-night-rnb",
+                  "name": "Late-Night R&B",
+                  "description": "Smooth after-hours vibes",
+                  "sortOrder": 8,
+                  "releaseIds": ["puppet", "missing-rel"]
+                }
+              ],
+              "poll": {
+                "id": "mv-vote-1",
+                "question": "Next Music Video Vote",
+                "subtitle": "Tap once to vote",
+                "optionA": "Bedroom Safari",
+                "optionB": "Dopamine",
+                "votesA": 12,
+                "votesB": 8,
+                "totalVotes": 20,
+                "status": "open",
+                "winnerOption": "",
+                "winnerReleaseId": "",
+                "userVote": "A"
+              }
+            }
+        """.trimIndent()
+
+        val extended = RnBStarJsonCodec.decodeCatalog(extendedJson)
+        assertEquals(1, extended.playlists.size)
+        val pl = extended.playlists[0]
+        assertEquals("Late-Night R&B", pl.name)
+        val tracks = RnBStarDomain.resolvePlaylistTracks(pl, extended.artists, extended.releases)
+        assertEquals(1, tracks.size)
+        assertEquals("Puppet", tracks[0].title)
+
+        val poll = extended.poll!!
+        assertEquals("mv-vote-1", poll.id)
+        assertEquals("Bedroom Safari", poll.optionA)
+        assertEquals("Dopamine", poll.optionB)
+        assertEquals(12, poll.votesA)
+        assertEquals(8, poll.votesB)
+        assertEquals(20, poll.totalVotes)
+        assertEquals("A", poll.userVote)
     }
 }

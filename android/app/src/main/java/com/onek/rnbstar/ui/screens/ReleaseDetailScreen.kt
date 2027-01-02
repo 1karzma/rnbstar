@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +57,7 @@ fun ReleaseDetailScreen(
     onTogglePlayPause: () -> Unit,
     onScrub: (String, Float) -> Unit,
     onOpenDownload: (String, Int?) -> Unit,
+    onShareLyricCard: (title: String, artist: String, allLines: List<String>) -> Unit,
     onBackToMusic: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -288,35 +290,75 @@ fun ReleaseDetailScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Full-Width Primary Accent Download Button (dark AccentInk contrast)
+        // Action Row: Free Download (FLAC) + optional Share Card
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(RnBStarColors.Accent)
-                .clickable {
-                    onOpenDownload(release.id, if (isCurrentRel) activeTrackIndex else null)
-                }
-                .padding(horizontal = 14.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                text = "Free Download (FLAC)",
-                color = RnBStarColors.AccentInk,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Icon(
-                imageVector = Icons.Rounded.Download,
-                contentDescription = null,
-                tint = RnBStarColors.AccentInk,
-                modifier = Modifier.size(17.dp)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(RnBStarColors.Accent)
+                    .clickable {
+                        onOpenDownload(release.id, if (isCurrentRel) activeTrackIndex else null)
+                    }
+                    .padding(horizontal = 14.dp)
+            ) {
+                Text(
+                    text = "Free Download (FLAC)",
+                    color = RnBStarColors.AccentInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = null,
+                    tint = RnBStarColors.AccentInk,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+            if (lyricsLines.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(RnBStarColors.Surface2)
+                        .border(1.dp, RnBStarColors.Border, RoundedCornerShape(10.dp))
+                        .clickable {
+                            onShareLyricCard(
+                                activeTrack?.title ?: release.title,
+                                artist?.name ?: "RnBStar",
+                                lyricsLines
+                            )
+                        }
+                        .padding(horizontal = 14.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        tint = RnBStarColors.TextPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Share Card",
+                        color = RnBStarColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))

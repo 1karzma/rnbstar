@@ -11,6 +11,7 @@ import kotlin.math.sin
 
 enum class RnBView {
     DISCOVER,
+    PLAYLISTS,
     DOWNLOADS,
     CONTACT,
     DETAIL
@@ -120,9 +121,42 @@ data class DownloadHistoryEntry(
     val audioUrl: String = ""
 )
 
+data class RnBPlaylist(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val sortOrder: Int = 0,
+    val releaseIds: List<String> = emptyList()
+)
+
+data class RnBPoll(
+    val id: String,
+    val question: String,
+    val subtitle: String = "Tap once to vote — come back tomorrow to hear the winner",
+    val optionA: String,
+    val optionB: String,
+    val votesA: Int = 0,
+    val votesB: Int = 0,
+    val totalVotes: Int = 0,
+    val status: String = "open",
+    val winnerOption: String = "",
+    val winnerReleaseId: String = "",
+    val endsAt: String = "",
+    val userVote: String? = null
+)
+
+data class LyricShareRequest(
+    val title: String,
+    val artist: String,
+    val allLines: List<String>,
+    val preselectedIndices: List<Int> = emptyList()
+)
+
 data class CatalogResponse(
     val artists: List<RnBArtist>,
-    val releases: List<RnBRelease>
+    val releases: List<RnBRelease>,
+    val playlists: List<RnBPlaylist> = emptyList(),
+    val poll: RnBPoll? = null
 )
 
 object RnBStarJsonCodec {
@@ -212,7 +246,66 @@ object RnBStarJsonCodec {
             }
         }
 
-        return CatalogResponse(artists = artists, releases = releases)
+        val playlistsArr = root.optJSONArray("playlists") ?: JSONArray()
+        val playlists = buildList {
+            for (i in 0 until playlistsArr.length()) {
+                val pObj = playlistsArr.optJSONObject(i) ?: continue
+                val id = optCleanString(pObj, "id")
+                val name = optCleanString(pObj, "name")
+                if (id.isEmpty() || name.isEmpty()) continue
+                val relIdsArr = pObj.optJSONArray("releaseIds") ?: JSONArray()
+                val relIds = buildList {
+                    for (j in 0 until relIdsArr.length()) {
+                        val relId = relIdsArr.optString(j, "").trim()
+                        if (relId.isNotEmpty()) add(relId)
+                    }
+                }
+                add(
+                    RnBPlaylist(
+                        id = id,
+                        name = name,
+                        description = optCleanString(pObj, "description"),
+                        sortOrder = pObj.optInt("sortOrder", i),
+                        releaseIds = relIds
+                    )
+                )
+            }
+        }
+
+        val poll = root.optJSONObject("poll")?.let { decodePoll(it) }
+
+        return CatalogResponse(
+            artists = artists,
+            releases = releases,
+            playlists = playlists,
+            poll = poll
+        )
+    }
+
+    fun decodePoll(obj: JSONObject): RnBPoll? {
+        val id = optCleanString(obj, "id")
+        val question = optCleanString(obj, "question")
+        val optionA = optCleanString(obj, "optionA")
+        val optionB = optCleanString(obj, "optionB")
+        if (id.isEmpty() || question.isEmpty() || optionA.isEmpty() || optionB.isEmpty()) return null
+        val rawVote = optCleanString(obj, "userVote").uppercase()
+        val userVote = if (rawVote == "A" || rawVote == "B") rawVote else null
+        return RnBPoll(
+            id = id,
+            question = question,
+            subtitle = optCleanString(obj, "subtitle")
+                .ifEmpty { "Tap once to vote — come back tomorrow to hear the winner" },
+            optionA = optionA,
+            optionB = optionB,
+            votesA = max(0, obj.optInt("votesA", 0)),
+            votesB = max(0, obj.optInt("votesB", 0)),
+            totalVotes = max(0, obj.optInt("totalVotes", 0)),
+            status = optCleanString(obj, "status").ifEmpty { "open" },
+            winnerOption = optCleanString(obj, "winnerOption").uppercase(),
+            winnerReleaseId = optCleanString(obj, "winnerReleaseId"),
+            endsAt = optCleanString(obj, "endsAt"),
+            userVote = userVote
+        )
     }
 
     fun encodeDownloadHistory(entries: List<DownloadHistoryEntry>): String {
@@ -421,5 +514,19 @@ object RnBStarDomain {
             return "Message must be at least 3 characters."
         }
         return null
+    }
+
+    fun resolvePlaylistTracks(
+        playlist: RnBPlaylist,
+        artists: List<RnBArtist>,
+        releases: List<RnBRelease>
+    ): List<FlatTrackItem> {
+        val online = flattenTracks(artists, releases)
+        val byRelease = online.groupBy { it.releaseId }
+        return buildList {
+            playlist.releaseIds.forEach { relId ->
+                byRelease[relId]?.let { addAll(it) }
+            }
+        }
     }
 }

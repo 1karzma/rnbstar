@@ -39,9 +39,46 @@ class RnBStarStorage(context: Context) {
         editor.apply()
     }
 
+    fun loadDailyNotificationsEnabled(): Boolean =
+        prefs.getBoolean(KEY_DAILY_NOTIFICATIONS_ENABLED, true)
+
+    fun saveDailyNotificationsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DAILY_NOTIFICATIONS_ENABLED, enabled).apply()
+    }
+
+    fun hasAskedNotificationPermission(): Boolean =
+        prefs.getBoolean(KEY_ASKED_NOTIFICATION_PERM, false)
+
+    fun markAskedNotificationPermission() {
+        prefs.edit().putBoolean(KEY_ASKED_NOTIFICATION_PERM, true).apply()
+    }
+
+    fun loadLastNotifiedEatDate(): String? =
+        prefs.getString(KEY_LAST_NOTIFIED_EAT_DATE, null)?.takeIf { it.isNotBlank() }
+
+    fun saveLastNotifiedEatDate(dateIso: String) {
+        prefs.edit().putString(KEY_LAST_NOTIFIED_EAT_DATE, dateIso).apply()
+    }
+
+    fun loadLocalPollVote(pollId: String, handle: String): String? {
+        if (pollId.isBlank() || handle.isBlank()) return null
+        val key = "$KEY_POLL_VOTE_PREFIX${pollId}_${handle.lowercase()}"
+        return prefs.getString(key, null)?.takeIf { it == "A" || it == "B" }
+    }
+
+    fun saveLocalPollVote(pollId: String, handle: String, option: String) {
+        if (pollId.isBlank() || handle.isBlank() || (option != "A" && option != "B")) return
+        val key = "$KEY_POLL_VOTE_PREFIX${pollId}_${handle.lowercase()}"
+        prefs.edit().putString(key, option).apply()
+    }
+
     companion object {
         private const val KEY_CATALOG = "cached_catalog"
         private const val KEY_DOWNLOAD_HISTORY = "download_history"
         private const val KEY_USER_HANDLE = "user_handle"
+        private const val KEY_DAILY_NOTIFICATIONS_ENABLED = "daily_notifications_enabled"
+        private const val KEY_ASKED_NOTIFICATION_PERM = "asked_notification_permission"
+        private const val KEY_LAST_NOTIFIED_EAT_DATE = "last_notified_eat_date"
+        private const val KEY_POLL_VOTE_PREFIX = "poll_vote_"
     }
 }
